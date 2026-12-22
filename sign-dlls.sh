@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+# 用本機自簽憑證重新簽署 LINE prefix 裡的 Wine DLL，讓 LINE 的簽章檢查通過。
+#
+# LINE 啟動或安裝時會對 Windows 系統 DLL 做簽章檢查，失敗時跳出：
+#   Security verification failed.
+#   File : C:\windows\syswow64\gdiplus.dll
+#   Reason : NO_SIGNATURE        ← 這個 DLL 沒有數位簽章
+#   Reason : UNTRUSTED_SIGNER    ← 有簽章，但簽署者不是 LINE 預期的對象
+#
+# 實測（Wine 9.22）確認：LINE 檢查的是「簽署者身分」，而不是 Windows 的憑證信任鏈——
+# 就算把自簽憑證加進 prefix 的受信任根存放區、Wine 的 WinVerifyTrust 也回報「受信任」，
+# 只要憑證主旨不是 Microsoft，LINE 仍然判成 UNTRUSTED_SIGNER。因此憑證主旨必須做成
+# Microsoft（CN=Microsoft Windows、O=Microsoft Corporation），簽完 LINE 才會接受，
+# 而且**不需要**把憑證匯入任何信任存放區。
+#
+# 做法參考 github.com/maker181/LineMessenger_Wine 的 fix_line_wine.sh（憑證參數相同），
+# 但用本專案自己的程式碼重寫，執行時不會下載或呼叫那個第三方腳本。
+# 和原腳本不同的地方：
+#   • 憑證存在 ~/.local/share/line-wine/cert/，只產生一次，之後重簽都用同一張
+#   • 只處理這個 prefix 底下的一般檔案（不跟隨符號連結、不碰 prefix 以外的東西）
+#   • 已經用這張憑證簽好的 DLL 會跳過，可以重複執行
+#
+# 關於憑證主旨：這是一張只存在你電腦上、只用在這個 Wine prefix 裡的自簽憑證，
+# 唯一目的是通過 LINE 自己的載入檢查。它沒有被加入系統信任、不對外散布，
+# 也不會讓其他程式把這些 DLL 當成真正由 Microsoft 簽署。
+#
+# 用法：
+#   sign-dlls.sh           # 簽署（已簽好的跳過）
+#   sign-dlls.sh --check   # 只做快速檢查：gdiplus.dll 已簽 → 結束碼 0，否則 1
+#   sign-dlls.sh --force   # 全部重簽
+set -euo pipefail
+
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+INSTALL_DIR="${LINE_WINE_HOME:-$DATA_HOME/line-wine}"
+PREFIX="$INSTALL_DIR/prefix"
+WIN_DIR="$PREFIX/drive_c/windows"
+CERT_DIR="$INSTALL_DIR/cert"
+CERT="$CERT_DIR/codesign.crt"
+KEY="$CERT_DIR/codesign.key"
+CONF="$CERT_DIR/codesign.conf"
+# 啟動前快速檢查用的檔案（LINE 最早報錯的那一個）
+CHECK_FILES=("$WIN_DIR/syswow64/gdiplus.dll" "$WIN_DIR/system32/gdiplus.dll")
+
+if [[ -t 1 ]]; then
+    C_GREEN=$'\e[32m'; C_YELLOW=$'\e[33m'; C_RED=$'\e[1;31m'; C_OFF=$'\e[0m'
+else
+    C_GREEN=""; C_YELLOW=""; C_RED=""; C_OFF=""
+fi
+info() { printf '    %s\n' "$*"; }
+ok()   { printf '    %s✓ %s%s\n' "$C_GREEN" "$*" "$C_OFF"; }
+warn() { printf '    %s⚠ %s%s\n' "$C_YELLOW" "$*" "$C_OFF" >&2; }
+die()  { printf '%s✗ sign-dlls: %s%s\n' "$C_RED" "$*" "$C_OFF" >&2; exit 1; }
+
+MODE=sign
+case "${1:-}" in
+    "") ;;
+    --check) MODE=check ;;
+    --force) MODE=force ;;
+    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "不認得的參數：$1" ;;
+esac
+
+# --- 相依套件 -----------------------------------------------------------------
+# 簽署工具：osslsigncode 優先；沒有的話用 sbsigntools（Arch 官方套件庫只有它）
+if command -v osslsigncode >/dev/null 2>&1; then
+    TOOL=osslsigncode
+elif command -v sbsign >/dev/null 2>&1 && command -v sbverify >/dev/null 2>&1 && command -v sbattach >/dev/null 2>&1; then
+    TOOL=sbsigntools
+else
+    TOOL=""
+fi
+if [[ -z "$TOOL" ]] || ! command -v openssl >/dev/null 2>&1; then
+    printf '%s✗ sign-dlls: 缺少 openssl 或 DLL 簽署工具，請自行安裝後再執行：%s\n' "$C_RED" "$C_OFF" >&2
+    printf '    Debian / Ubuntu：sudo apt install openssl osslsigncode\n' >&2
+    printf '    Fedora：        sudo dnf install openssl osslsigncode\n' >&2
+    printf '    Arch Linux：    sudo pacman -S openssl sbsigntools\n' >&2
+    exit 2
+fi
+
+[[ -d "$WIN_DIR/system32" ]] || die "找不到 $WIN_DIR/system32，prefix 還沒建立？"
+
+# 檔案是否已經有「這張憑證」的有效簽章
+signed_by_us() {
+    local out
+    [[ -f "$CERT" ]] || return 1
+    if [[ "$TOOL" == sbsigntools ]]; then
+        sbverify --cert "$CERT" "$1" >/dev/null 2>&1
+        return
+    fi
+    out="$(osslsigncode verify -in "$1" -CAfile "$CERT" 2>&1 || true)"
+    grep -q '^Signature verification: ok' <<<"$out" && grep -q '^Succeeded' <<<"$out"
+}
+
+has_signature() {
+    if [[ "$TOOL" == sbsigntools ]]; then
+        grep -q '^signature 1' <<<"$(sbverify --list "$1" 2>/dev/null || true)"
+    else
+        if grep -q 'No signature found' <<<"$(osslsigncode verify -in "$1" -CAfile "$CERT" 2>&1 || true)"; then return 1; fi
+    fi
+}
+
+strip_signature() {   # 來源 目的
+    if [[ "$TOOL" == sbsigntools ]]; then
+        cp -f "$1" "$2" && sbattach --remove "$2" >/dev/null 2>&1
+    else
+        osslsigncode remove-signature -in "$1" -out "$2" >/dev/null 2>&1
+    fi
+}
+
+apply_signature() {   # 來源 目的
+    if [[ "$TOOL" == sbsigntools ]]; then
+        sbsign --key "$KEY" --cert "$CERT" --output "$2" "$1" >/dev/null 2>&1 && [[ -s "$2" ]]
+    else
+        osslsigncode sign -h sha256 -certs "$CERT" -key "$KEY" -in "$1" -out "$2" >/dev/null 2>&1
+    fi
+}
+
+if [[ "$MODE" == check ]]; then
+    for f in "${CHECK_FILES[@]}"; do
+        [[ -f "$f" ]] || continue
+        signed_by_us "$f" || exit 1
+    done
+    exit 0
+fi
+
+# --- 不能在 prefix 使用中時改 DLL ----------------------------------------------
+for pid in $(pgrep -u "$(id -u)" || true); do
+    [[ "$pid" == "$$" ]] && continue
+    if grep -qxF "WINEPREFIX=$PREFIX" < <(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ" || true); then
+        die "這個 prefix 還有 Wine 程式在執行（PID $pid）。請先結束 LINE，或執行：WINEPREFIX=\"$PREFIX\" \"$INSTALL_DIR/wine/bin/wineserver\" -k"
+    fi
+done
+
+# --- 憑證（只產生一次）---------------------------------------------------------
+# 憑證主旨做成 Microsoft，LINE 的簽署者身分檢查才會通過（見檔頭說明）。
+if [[ ! -s "$CERT" || ! -s "$KEY" ]]; then
+    info "產生自簽憑證 → $CERT_DIR"
+    mkdir -p "$CERT_DIR"
+    chmod 700 "$CERT_DIR"
+    cat >"$CONF" <<'EOF'
+[req]
+prompt = no
+default_md = sha256
+default_bits = 2048
+distinguished_name = dn
+x509_extensions = v3_req
+[dn]
+C = US
+ST = Washington
+L = Redmond
+O = Microsoft Corporation
+CN = Microsoft Windows
+[v3_req]
+subjectAltName = @alt_names
+[alt_names]
+DNS.1 = microsoft.com
+EOF
+    (
+        umask 077
+        openssl req -x509 -new -nodes -sha256 -utf8 -days 3650 -newkey rsa:2048 \
+            -keyout "$KEY.tmp" -out "$CERT.tmp" -config "$CONF" >/dev/null 2>&1
+    ) || { rm -f "$KEY.tmp" "$CERT.tmp"; die "openssl 產生憑證失敗。"; }
+    mv -f "$KEY.tmp" "$KEY"
+    mv -f "$CERT.tmp" "$CERT"
+    ok "憑證已建立（效期 10 年，只用在這個 prefix）"
+else
+    info "使用既有憑證：$CERT"
+fi
+
+# --- 簽署 ---------------------------------------------------------------------
+win_real="$(readlink -f "$WIN_DIR")"
+n_signed=0; n_skipped=0; n_failed=0
+failed_list=()
+
+sign_one() {
+    local f=$1 dir base tmp tmp2 real src
+    # 只處理 prefix 內的一般檔案，不跟隨符號連結
+    if [[ -L "$f" || ! -f "$f" ]]; then
+        n_skipped=$((n_skipped + 1)); return 0
+    fi
+    real="$(readlink -f "$f")"
+    if [[ "$real" != "$win_real"/* ]]; then
+        n_skipped=$((n_skipped + 1)); return 0
+    fi
+    if [[ "$MODE" != force ]] && signed_by_us "$f"; then
+        n_skipped=$((n_skipped + 1)); return 0
+    fi
+    dir="$(dirname "$f")"; base="$(basename "$f")"
+    tmp="$dir/.$base.line-wine-signing"
+    tmp2="$dir/.$base.line-wine-unsigned"
+    rm -f "$tmp" "$tmp2"
+    src="$f"
+    # 已經有別的簽章就先移除
+    if has_signature "$f"; then
+        if strip_signature "$f" "$tmp2"; then
+            src="$tmp2"
+        fi
+    fi
+    if apply_signature "$src" "$tmp"; then
+        chmod --reference="$f" "$tmp" 2>/dev/null || true
+        mv -f "$tmp" "$f"
+        rm -f "$tmp2"
+        n_signed=$((n_signed + 1))
+    else
+        rm -f "$tmp" "$tmp2"
+        n_failed=$((n_failed + 1))
+        failed_list+=("${f#"$WIN_DIR"/}")
+    fi
+}
+
+# 平行簽署：每個工作程序處理 1/N 的檔案，把統計寫到暫存檔，最後加總
+shopt -s nullglob nocaseglob
+files=("$WIN_DIR"/system32/*.dll "$WIN_DIR"/syswow64/*.dll)
+shopt -u nullglob nocaseglob
+jobs_n="$(nproc 2>/dev/null || echo 2)"
+(( jobs_n <= 8 )) || jobs_n=8
+stats="$(mktemp -d)"
+trap 'rm -rf "$stats"' EXIT
+info "簽署 system32 與 syswow64 的 ${#files[@]} 個 DLL（$jobs_n 個並行）…"
+pids=()
+for (( w = 0; w < jobs_n; w++ )); do
+    (
+        for (( k = w; k < ${#files[@]}; k += jobs_n )); do
+            sign_one "${files[k]}"
+        done
+        printf '%d %d %d\n' "$n_signed" "$n_skipped" "$n_failed" >"$stats/$w.count"
+        (( n_failed == 0 )) || printf '%s\n' "${failed_list[@]}" >"$stats/$w.failed"
+    ) &
+    pids+=("$!")
+done
+for pid in "${pids[@]}"; do
+    wait "$pid" || die "簽署過程中斷（磁碟空間不足或沒有寫入權限？）"
+done
+while read -r a b c; do
+    n_signed=$((n_signed + a)); n_skipped=$((n_skipped + b)); n_failed=$((n_failed + c))
+done < <(cat "$stats"/*.count)
+if (( n_failed )); then
+    mapfile -t failed_list < <(cat "$stats"/*.failed | sort)
+fi
+
+printf '\n    簽署結果：已簽 %d、略過 %d、失敗 %d\n' "$n_signed" "$n_skipped" "$n_failed"
+if (( n_failed )); then
+    warn "以下檔案簽署失敗（通常是非 PE 檔，可忽略；若 LINE 報的正是其中之一再回報）："
+    printf '      %s\n' "${failed_list[@]:0:20}" >&2
+    (( ${#failed_list[@]} > 20 )) && printf '      …共 %d 個\n' "${#failed_list[@]}" >&2
+fi
+
+# 最後確認 LINE 最在意的那個檔案
+for f in "${CHECK_FILES[@]}"; do
+    [[ -f "$f" ]] || continue
+    signed_by_us "$f" || die "簽完後 ${f#"$WIN_DIR"/} 仍然沒有有效簽章。"
+done
+ok "gdiplus.dll（system32 / syswow64）簽章驗證通過"

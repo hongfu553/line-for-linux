@@ -1,0 +1,73 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck desktop-file-utils
+      - run: make check
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - kind: deb
+            image: debian:13
+            setup: apt-get update && apt-get install -y --no-install-recommends make gzip desktop-file-utils
+          - kind: rpm
+            image: fedora:latest
+            setup: dnf install -y rpm-build make desktop-file-utils
+          - kind: arch
+            image: archlinux:latest
+            setup: pacman -Syu --noconfirm --needed base-devel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ${{ matrix.kind }} package
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" ${{ matrix.image }} \
+            bash -ec '${{ matrix.setup }} && bash /src/tests/build-package.sh ${{ matrix.kind }} /out'
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.kind }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag must match VERSION
+        run: test "${GITHUB_REF_NAME#v}" = "$(cat VERSION)"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - run: make dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          files=(*.deb *.rpm *.pkg.tar.zst *.tar.gz)
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS \
+            --title "$GITHUB_REF_NAME" --notes-file ../packaging/release-notes.md

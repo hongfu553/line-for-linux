@@ -1,0 +1,25 @@
+# Maintainer: hongfu553 <148576720+hongfu553@users.noreply.github.com>
+pkgname=line-for-linux
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Run the Windows version of LINE on Linux with a bundled Wine (setup on first run)'
+arch=('any')
+url='https://github.com/hongfu553/line-for-linux'
+license=('GPL-3.0-or-later')
+depends=('bash' 'coreutils' 'util-linux' 'gawk' 'grep' 'sed' 'findutils' 'diffutils' 'procps-ng' 'curl' 'tar' 'xz' 'file' 'icoutils' 'xorg-xprop'
+         'fontconfig' 'openssl' 'sbsigntools' 'python' 'zenity')
+provides=('line-wine')
+conflicts=('line-wine')
+replaces=('line-wine')
+optdepends=('noto-fonts-cjk: Chinese/Japanese/Korean fonts'
+            'zstd: line-for-linux backup'
+            'gnome-shell-extension-appindicator: tray icon on GNOME')
+install=$pkgname.install
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')   # 用 make dist 產生 tarball 後，可改成 `updpkgsums` 填入雜湊值
+
+package() {
+    cd "$pkgname-$pkgver"
+    make install DESTDIR="$pkgdir" PREFIX=/usr
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=LINE
+GenericName=Instant Messenger
+GenericName[zh_TW]=即時通訊
+Comment=Run the Windows version of LINE with a bundled Wine
+Comment[zh_TW]=用自帶的 Wine 執行 Windows 版 LINE（第一次使用會自動安裝）
+Exec=line-for-linux run
+Icon=internet-chat
+Terminal=false
+GenericName[ja]=メッセンジャー
+Comment[ja]=専用の Wine で Windows 版 LINE を実行（初回は自動でインストール）
+Categories=Network;InstantMessaging;
+Keywords=line;chat;messenger;wine;
+StartupNotify=true
+StartupWMClass=line.exe

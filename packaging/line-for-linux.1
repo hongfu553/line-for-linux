@@ -1,0 +1,43 @@
+.TH LINE-FOR-LINUX 1 "2026-12-21" "line-for-linux" "User Commands"
+.SH NAME
+line-for-linux \- run the Windows version of LINE on Linux with a bundled Wine
+.SH SYNOPSIS
+.B line-for-linux
+[\fIcommand\fR] [\fIargs\fR]
+.SH DESCRIPTION
+.B line-for-linux
+installs and runs the Windows version of LINE using a pinned, self-contained Wine
+build. Everything is installed under the invoking user's home directory
+(\fI~/.local/share/line-wine\fR); the package itself only ships the scripts, and no root access is
+needed to set it up. The first run downloads Wine and the official LINE installer.
+.PP
+The old command name
+.B line-wine
+is kept as an alias.
+.SH COMMANDS
+.TP
+.B run
+Start LINE (default). Performs the setup on first use or after a package update.
+.TP
+.B install [options]
+Install or update. Safe to repeat. Use \fB\-\-accept\-terms\fR to skip the consent question, \fB\-\-lang\fR \fILOCALE\fR to choose the language of LINE, \fB\-\-installer\fR \fIFILE\fR to use an already downloaded LINE installer.
+.TP
+.B uninstall
+Remove LINE and the bundled Wine; asks before deleting the Wine prefix.
+.TP
+.B backup [DIR]
+Archive the Wine prefix as a timestamped tar.zst.
+.TP
+.B sign
+Re-sign the Wine DLLs inside the prefix so LINE's signature check passes.
+.TP
+.B build-portal
+Optional, experimental: build a Wine with GNOME native file dialogs.
+.SH ENVIRONMENT
+.TP
+.B LINE_WINE_HOME
+Installation directory (default: \fI~/.local/share/line-wine\fR).
+.SH FILES
+.TP
+.I ~/.local/share/line-wine/
+Wine, the LINE prefix, launcher scripts and the local signing certificate.

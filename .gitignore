@@ -1,0 +1,21 @@
+# 不把任何二進位檔或下載內容放進 repo
+*.exe
+*.msi
+*.tar.xz
+*.tar.zst
+*.tar.gz
+*.part
+/wine/
+/wine-portal/
+/prefix/
+/cache/
+/backups/
+/.state/
+/line.png
+mr*.patch
+/cert/
+*.key
+*.crt
+__pycache__/
+/dist/
+/build/

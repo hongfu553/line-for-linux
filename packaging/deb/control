@@ -1,0 +1,25 @@
+Package: line-for-linux
+Version: @VERSION@
+Section: net
+Priority: optional
+Architecture: all
+Installed-Size: @SIZE@
+Maintainer: hongfu553 <148576720+hongfu553@users.noreply.github.com>
+Depends: bash, coreutils, procps, curl | wget, tar, xz-utils, file, icoutils, x11-utils, fontconfig, openssl, osslsigncode, python3, zenity
+Recommends: fonts-noto-cjk, zstd, xdg-desktop-portal-gnome | xdg-desktop-portal
+Suggests: gnome-shell-extension-appindicator
+Provides: line-wine
+Conflicts: line-wine
+Replaces: line-wine
+Homepage: https://github.com/hongfu553/line-for-linux
+Description: Run the Windows version of LINE on Linux with a bundled Wine
+ line-for-linux downloads a pinned, self-contained Wine build and the official
+ LINE installer into the user's home directory and sets up a desktop entry,
+ so LINE starts from the application menu like a native program.
+ .
+ It also works around problems of LINE under Wine/XWayland: DLL signature
+ checks, leftover window shadows, and the "Open folder" action (opened in the
+ system file manager). No root access is needed after the package is
+ installed; the first run completes the setup automatically.
+ .
+ This package does not contain LINE or Wine; they are downloaded on first use.

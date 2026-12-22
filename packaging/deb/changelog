@@ -1,0 +1,61 @@
+line-for-linux (1.1.0) unstable; urgency=medium
+
+  * Messages in English, Traditional Chinese and Japanese; LINE follows the
+    system language on new installations (--lang to change).
+  * Support sbsigntools where osslsigncode is not packaged (Arch Linux).
+  * RPM works on both Fedora and openSUSE.
+  * Automated container tests and releases.
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Tue, 22 Dec 2026 22:00:00 +0800
+
+line-for-linux (1.0.6) unstable; urgency=medium
+
+  * Fix LINE windows not being resizable from their edges: the shadow strips
+    double as resize handles, so hide them only while LINE is not focused.
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Tue, 22 Dec 2026 21:00:00 +0800
+
+line-for-linux (1.0.5) unstable; urgency=medium
+
+  * Rename the command to line-for-linux; line-wine stays as an alias.
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Tue, 22 Dec 2026 20:30:00 +0800
+
+line-for-linux (1.0.4) unstable; urgency=medium
+
+  * Rename the package from line-wine to line-for-linux. The line-wine command
+    and all paths are unchanged.
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Tue, 22 Dec 2026 20:00:00 +0800
+
+line-wine (1.0.3) unstable; urgency=medium
+
+  * Removing the package now also removes LINE, Wine and local LINE data from
+    every user's home directory. Backups are kept; upgrades are unaffected.
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Tue, 22 Dec 2026 19:00:00 +0800
+
+line-wine (1.0.2) unstable; urgency=medium
+
+  * Silent installation: one consent question, then progress only.
+  * Graphical progress when started from the application menu.
+  * Fall back to the wow64 Wine build when 32-bit libraries are missing.
+  * Sign DLLs in parallel; remove downloads after setup.
+  * Only one LINE entry in the application menu.
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Tue, 22 Dec 2026 18:00:00 +0800
+
+line-wine (1.0.1) unstable; urgency=medium
+
+  * Fix setup aborting on a fresh prefix (missing Folder open registry key).
+  * Fix setup aborting when Noto Sans CJK TC is not installed.
+  * Detect the prefix's Windows version correctly.
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Tue, 22 Dec 2026 17:10:00 +0800
+
+line-wine (1.0.0) unstable; urgency=medium
+
+  * Initial packaged release.
+  * Bundles Wine 11.23 setup, DLL signing fix, shadow fix and Open folder integration.
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Mon, 21 Dec 2026 03:00:00 +0800

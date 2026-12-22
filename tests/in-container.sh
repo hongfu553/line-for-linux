@@ -1,0 +1,83 @@
+#!/bin/bash
+# shellcheck disable=SC1091,SC2086,SC2329,SC2317
+# 在全新的發行版容器裡完整測試：建置 → 安裝套件 → 使用者安裝 LINE → 啟動 → 備份 → 移除。
+# 由 docker-test.sh 呼叫。/src 原始碼（唯讀）、/out 輸出、/cache 已下載的檔案（可無）、
+# /pkgs 已建好的套件（有的話就測它們，不再自己建置）。
+set -uo pipefail
+. /etc/os-release
+name="${ID}-${VERSION_ID:-rolling}"
+fails=0
+t() { local d=$1; shift; if "$@" >>"/out/$name.log" 2>&1; then echo "PASS  $name  $d"; else echo "FAIL  $name  $d"; fails=$((fails + 1)); fi; }
+sh_() { bash -o pipefail -c "$1"; }
+as_user() { su tester -c "export HOME=/home/tester LANG=${TEST_LANG:-zh_TW.UTF-8}; $1"; }
+export -f as_user
+get_pkg() {   # deb|rpm|arch
+    if [ -d /pkgs ]; then cp /pkgs/*."${1/arch/pkg.tar.zst}" $pkg/; else t "建置 $1" bash /src/tests/build-package.sh "$1" $pkg; fi
+}
+pkg=/tmp/pkg; mkdir -p $pkg; : >"/out/$name.log"
+
+case "$ID" in
+    ubuntu|debian)
+        export DEBIAN_FRONTEND=noninteractive
+        t "更新套件清單" apt-get update
+        [ -d /pkgs ] || t "安裝建置工具" apt-get install -y --no-install-recommends make gzip desktop-file-utils
+        get_pkg deb
+        t "apt 安裝套件" sh_ "apt-get install -y --no-install-recommends $pkg/*.deb"
+        remove="apt-get remove -y line-for-linux"
+        extra="apt-get install -y --no-install-recommends xvfb x11-utils ffmpeg libgl1 libgl1-mesa-dri zstd fonts-noto-cjk" ;;
+    fedora)
+        [ -d /pkgs ] || t "安裝建置工具" dnf install -y rpm-build make desktop-file-utils
+        get_pkg rpm
+        t "dnf 安裝套件" sh_ "dnf install -y --setopt=install_weak_deps=False $pkg/*.rpm"
+        remove="dnf remove -y line-for-linux"
+        extra="dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xwininfo ffmpeg-free mesa-dri-drivers mesa-libGL mesa-libEGL zstd google-noto-sans-cjk-fonts" ;;
+    opensuse*)
+        [ -d /pkgs ] || t "安裝建置工具" zypper -n install --no-recommends rpm-build make gzip tar
+        get_pkg rpm
+        t "zypper 安裝套件" sh_ "zypper -n install --no-recommends --allow-unsigned-rpm $pkg/*.rpm"
+        remove="zypper -n remove line-for-linux"
+        extra="zypper -n install --no-recommends xorg-x11-server-Xvfb xwininfo ffmpeg Mesa-dri Mesa-libGL1 Mesa-libEGL1 zstd google-noto-sans-tc-fonts" ;;
+    arch)
+        [ -d /pkgs ] || t "安裝建置工具" pacman -Syu --noconfirm --needed base-devel
+        get_pkg arch
+        t "pacman 安裝套件" sh_ "pacman -Sy >/dev/null; pacman -U --noconfirm $pkg/*.pkg.tar.zst"
+        remove="pacman -R --noconfirm line-for-linux"
+        extra="pacman -S --noconfirm --needed xorg-server-xvfb xorg-xwininfo ffmpeg mesa zstd noto-fonts-cjk" ;;
+esac
+mkdir -p "/out/packages"; cp $pkg/* /out/packages/ 2>/dev/null
+
+id tester >/dev/null 2>&1 || useradd -m -s /bin/bash tester
+D=/home/tester/.local/share/line-wine
+t "指令與別名" sh_ "as_user 'line-for-linux version' && [ \"\$(as_user 'line-wine version')\" = \"\$(as_user 'line-for-linux version')\" ]"
+if [ -d /cache ]; then as_user "mkdir -p $D/cache && cp /cache/* $D/cache/"; fi
+t "未同意條款時拒絕安裝" sh_ "! as_user 'line-for-linux install </dev/null'"
+t "靜默安裝 LINE" as_user "timeout 500 line-for-linux install --accept-terms </dev/null"
+[ -f $D/install.log ] && cp $D/install.log "/out/$name.install.log"
+t "Wine 版本：$(cat $D/wine/.line-wine-version 2>/dev/null)" test -x $D/wine/bin/wine
+t "選單項目與圖示" sh_ "grep -q '^Exec=line-for-linux run' /home/tester/.local/share/applications/line-wine.desktop && [ -s $D/line.png ]"
+t "重複安裝不出錯" as_user "timeout 200 line-for-linux install </dev/null"
+t "英文與日文訊息" sh_ "as_user 'XDG_DATA_HOME=/tmp/l1 LANG=ja_JP.UTF-8 line-for-linux help' | grep -q 使い方 && as_user 'XDG_DATA_HOME=/tmp/l1 LANG=en_US.UTF-8 line-for-linux help' | grep -q Usage"
+
+t "安裝測試用虛擬螢幕" $extra
+cat >/tmp/launch.sh <<'IN'
+export HOME=/home/tester LANG=C.UTF-8 DISPLAY=:7
+Xvfb :7 -screen 0 1280x800x24 >/dev/null 2>&1 & sleep 3
+line-for-linux run >/tmp/run.log 2>&1 &
+for i in $(seq 45); do
+    w=$(xwininfo -root -tree 2>/dev/null | grep '"line.exe"' | grep -E ' 6[0-9]{2}x4[0-9]{2}' | grep -oE '0x[0-9a-f]+' | head -1)
+    [ -n "$w" ] && break; sleep 1
+done
+sleep 6
+ffmpeg -loglevel error -y -f x11grab -video_size 1280x800 -i :7 -frames:v 1 /tmp/shot.png
+pgrep -f 'LINE\.exe run' >/dev/null && [ -n "$w" ]; r=$?
+WINEPREFIX=$HOME/.local/share/line-wine/prefix $HOME/.local/share/line-wine/wine/bin/wineserver -k
+sleep 2; pkill -f hide-shadow; pkill Xvfb; exit $r
+IN
+t "啟動 LINE 並出現登入視窗" su tester -c "bash /tmp/launch.sh"
+cp /tmp/shot.png "/out/$name.png" 2>/dev/null; cat /tmp/run.log >>"/out/$name.log" 2>/dev/null
+t "備份" as_user "line-for-linux backup /home/tester/bk && ls /home/tester/bk/*.tar.zst"
+t "移除套件" $remove
+t "移除後家目錄已清乾淨" sh_ "[ ! -e $D ] && [ ! -e /home/tester/.local/share/applications/line-wine.desktop ] && ! command -v line-for-linux"
+t "備份仍保留" sh_ "ls /home/tester/bk/*.tar.zst"
+echo "DONE  $name  失敗 $fails 項"
+exit $((fails > 0))

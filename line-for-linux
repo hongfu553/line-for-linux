@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# line-for-linux：在 Linux 上用 Wine 執行 Windows 版 LINE 的包裝指令。
+# 套件把腳本裝在 @LIBDIR@，這個指令負責呼叫它們；LINE 本身與 Wine 都裝在使用者自己的家目錄
+# （~/.local/share/line-wine），所以不需要 root，每個使用者各自第一次執行時設定。
+set -euo pipefail
+
+LIBDIR="${LINE_WINE_PKGDIR:-@LIBDIR@}"
+VERSION="@VERSION@"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+INSTALL_DIR="${LINE_WINE_HOME:-$DATA_HOME/line-wine}"
+STAMP="$INSTALL_DIR/.state/pkg-version"
+
+case "$(cat "$INSTALL_DIR/.state/lang" 2>/dev/null || echo "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}")" in
+    zh*) UI_LANG=zh ;;
+    ja*) UI_LANG=ja ;;
+    *) UI_LANG=en ;;
+esac
+# L 中文 英文 日文
+L() { case "$UI_LANG" in zh) printf '%s\n' "$1" ;; ja) printf '%s\n' "$3" ;; *) printf '%s\n' "$2" ;; esac; }
+
+usage() {
+    echo "line-for-linux $VERSION"
+    echo
+    L "用法：line-for-linux [指令] [參數]
+
+  run  (預設)      啟動 LINE；第一次（或套件更新後）會先自動安裝／更新
+  install [參數]   安裝或更新，可重複執行
+                     --accept-terms  同意 LINE 服務條款，全程不詢問
+                     --lang LOCALE   LINE 介面的語言，例如 zh_TW.UTF-8
+                     --verbose       顯示細節
+  uninstall        移除 LINE 與自帶的 Wine（刪除資料前會再確認）
+  backup [資料夾]  備份 LINE 的資料
+  sign [--force]   重新簽署 Wine 的 DLL
+  build-portal     實驗性：編譯使用 GNOME 原生檔案對話框的 Wine
+  version, help
+
+資料位置：$INSTALL_DIR" \
+"Usage: line-for-linux [command] [options]
+
+  run  (default)   Start LINE; installs or updates first when needed
+  install          Install or update; safe to repeat
+                     --accept-terms  accept LINE's terms of use, ask nothing
+                     --lang LOCALE   language of LINE, e.g. en_US.UTF-8
+                     --verbose       show details
+  uninstall        Remove LINE and its Wine (asks before deleting data)
+  backup [DIR]     Back up LINE's data
+  sign [--force]   Sign the Wine DLLs again
+  build-portal     Experimental: build a Wine with GNOME file dialogs
+  version, help
+
+Data: $INSTALL_DIR" \
+"使い方：line-for-linux [コマンド] [オプション]
+
+  run（既定）      LINE を起動。必要なら先にインストールや更新を行う
+  install          インストールまたは更新（何度でも実行可）
+                     --accept-terms  LINE の利用規約に同意し、確認を省略
+                     --lang LOCALE   LINE の表示言語（例：ja_JP.UTF-8）
+                     --verbose       詳細を表示
+  uninstall        LINE と専用の Wine を削除（データの削除前に確認）
+  backup [DIR]     LINE のデータをバックアップ
+  sign [--force]   Wine の DLL に署名し直す
+  build-portal     実験的：GNOME のファイル選択画面を使う Wine をビルド
+  version, help
+
+データの場所：$INSTALL_DIR"
+}
+
+# 開一個終端機視窗，在裡面重新執行本指令（給從應用程式選單啟動、沒有終端機的情況用）
+in_terminal() {
+    local self cmd
+    self="$(readlink -f "$0")"
+    printf -v cmd '%q ' "$self" "$@"
+    local wrapped="$cmd; echo; read -r -p '[Enter]' _"
+    local term
+    for term in x-terminal-emulator gnome-terminal kgx ptyxis konsole xfce4-terminal mate-terminal lxterminal alacritty kitty xterm; do
+        command -v "$term" >/dev/null 2>&1 || continue
+        case "$term" in
+            gnome-terminal|mate-terminal|xfce4-terminal|ptyxis) exec "$term" -- bash -c "$wrapped" ;;
+            *) exec "$term" -e bash -c "$wrapped" ;;
+        esac
+    done
+    L "找不到終端機模擬器，請在終端機執行：line-for-linux install" "No terminal emulator found. Run in a terminal: line-for-linux install" "端末が見つかりません。端末で line-for-linux install を実行してください" >&2
+    command -v notify-send >/dev/null 2>&1 \
+        && notify-send -a line-for-linux "LINE" "line-for-linux install" || true
+    exit 1
+}
+
+do_install() {
+    # 選單項目指向 line-wine，套件更新後從選單啟動才會自動更新
+    LINE_WINE_EXEC="line-for-linux run" bash "$LIBDIR/install.sh" "$@"
+    mkdir -p "$INSTALL_DIR/.state"
+    printf '%s\n' "$VERSION" >"$STAMP"
+}
+
+installed() { [[ -x "$INSTALL_DIR/line.sh" ]]; }
+
+line_running() {
+    local pid
+    for pid in $(pgrep -u "$(id -u)" -i -f '[\\/]line(launcher)?\.exe' || true); do
+        if grep -qxF "WINEPREFIX=$INSTALL_DIR/prefix" < <(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ"); then
+            return 0
+        fi
+    done
+    return 1
+}
+
+cmd="${1:-run}"
+[[ $# -gt 0 ]] && shift
+
+case "$cmd" in
+    run)
+        recorded=""
+        [[ -f "$STAMP" ]] && recorded="$(cat "$STAMP")"
+        if ! installed || { [[ "$recorded" != "$VERSION" ]] && ! line_running; }; then
+            if [[ "${LINE_WINE_NO_SETUP:-}" == 1 ]]; then
+                L "尚未安裝（或需要更新），請先執行：line-for-linux install" "Not installed yet (or needs an update). Run: line-for-linux install" "未インストール、または更新が必要です。line-for-linux install を実行してください" >&2
+                exit 1
+            fi
+            if [[ -t 0 && -t 1 ]]; then
+                do_install
+            elif command -v zenity >/dev/null 2>&1; then
+                do_install --gui
+            else
+                in_terminal __setup
+            fi
+        fi
+        installed || { L "安裝沒有完成，請執行 line-for-linux install 查看原因。" "Installation did not finish. Run line-for-linux install to see why." "インストールが完了していません。line-for-linux install で原因を確認してください。" >&2; exit 1; }
+        exec "$INSTALL_DIR/line.sh" "$@"
+        ;;
+    __setup) do_install ;;   # 內部使用：在終端機視窗裡跑安裝
+    install|update) do_install "$@" ;;
+    uninstall) exec bash "$LIBDIR/uninstall.sh" "$@" ;;
+    backup) exec bash "$LIBDIR/backup.sh" "$@" ;;
+    sign) exec env LINE_WINE_HOME="$INSTALL_DIR" bash "$LIBDIR/sign-dlls.sh" "$@" ;;
+    build-portal) exec bash "$LIBDIR/build-wine-portal.sh" "$@" ;;
+    version|--version|-V) echo "line-for-linux $VERSION" ;;
+    help|--help|-h) usage ;;
+    *) usage >&2; exit 2 ;;
+esac

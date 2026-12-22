@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""隱藏 LINE (Wine) 在 X11/XWayland 下殘留的陰影視窗。
+
+LINE 主視窗四周有 8 個 override-redirect 的細視窗（四邊＋四角），它們同時是「陰影」和「拖曳縮放的把手」。
+在 GNOME/XWayland 下它們永遠疊在最上層，LINE 被別的視窗蓋住時就會殘留在別人上面（Wine Bug #43030）。
+但也不能一律藏掉，否則 LINE 就無法從邊緣縮放。所以依焦點切換：
+  • LINE 視窗是使用中視窗 → 顯示（可以縮放）
+  • 切到其他程式           → unmap（不留殘影）
+
+判斷一個視窗是 LINE 陰影的條件（全部成立）：
+  • override-redirect（視窗管理員不管的視窗）且目前是顯示中
+  • WM_CLASS 是 line.exe
+  • 最短邊 <= 40px（陰影只是細邊條/角落）
+  • 沒有視窗標題（真正的 LINE 視窗有標題）
+  • 有 WM_TRANSIENT_FOR（指向真正的 LINE 視窗）
+
+只靠 ctypes 呼叫 libX11，不需要額外的 Python 套件。
+用法：hide-shadow.py [--daemon]
+  預設：LINE 行程消失約 60 秒後自動結束（給 line.sh 搭配啟動用）。
+  --daemon：一直常駐。
+"""
+import argparse
+import ctypes
+import fcntl
+import os
+import select
+import signal
+import sys
+import time
+
+# X11 常數
+SubstructureNotifyMask = 1 << 19
+PropertyChangeMask = 1 << 22
+IsUnmapped = 0
+IsViewable = 2
+DestroyNotify = 17
+MapNotify = 19
+ConfigureNotify = 22
+PropertyNotify = 28
+AnyPropertyType = 0
+
+# 陰影視窗判定門檻
+MAX_SHORT_EDGE = 40   # 最短邊超過這個就不是陰影（是真的視窗）
+MIN_LONG_EDGE = 8     # 太小的忽略
+
+
+class XWindowAttributes(ctypes.Structure):
+    _fields_ = [
+        ("x", ctypes.c_int), ("y", ctypes.c_int),
+        ("width", ctypes.c_int), ("height", ctypes.c_int),
+        ("border_width", ctypes.c_int), ("depth", ctypes.c_int),
+        ("visual", ctypes.c_void_p), ("root", ctypes.c_ulong),
+        ("c_class", ctypes.c_int), ("bit_gravity", ctypes.c_int),
+        ("win_gravity", ctypes.c_int), ("backing_store", ctypes.c_int),
+        ("backing_planes", ctypes.c_ulong), ("backing_pixel", ctypes.c_ulong),
+        ("save_under", ctypes.c_int), ("colormap", ctypes.c_ulong),
+        ("map_installed", ctypes.c_int), ("map_state", ctypes.c_int),
+        ("all_event_masks", ctypes.c_long), ("your_event_mask", ctypes.c_long),
+        ("do_not_propagate_mask", ctypes.c_long), ("override_redirect", ctypes.c_int),
+        ("screen", ctypes.c_void_p),
+    ]
+
+
+class XClassHint(ctypes.Structure):
+    _fields_ = [("res_name", ctypes.c_void_p), ("res_class", ctypes.c_void_p)]
+
+
+class _XMapConfigureEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int), ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
+        ("event", ctypes.c_ulong), ("window", ctypes.c_ulong),
+    ]
+
+
+class XEvent(ctypes.Union):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("xmap", _XMapConfigureEvent),
+        ("_pad", ctypes.c_long * 24),
+    ]
+
+
+_ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+
+
+def _load_libx11():
+    x = ctypes.CDLL("libX11.so.6")
+    x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x.XOpenDisplay.restype = ctypes.c_void_p
+    x.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    x.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+    x.XDefaultRootWindow.restype = ctypes.c_ulong
+    x.XConnectionNumber.argtypes = [ctypes.c_void_p]
+    x.XConnectionNumber.restype = ctypes.c_int
+    x.XSelectInput.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_long]
+    x.XPending.argtypes = [ctypes.c_void_p]
+    x.XPending.restype = ctypes.c_int
+    x.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(XEvent)]
+    x.XQueryTree.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
+        ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.POINTER(ctypes.c_ulong)),
+        ctypes.POINTER(ctypes.c_uint),
+    ]
+    x.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(XWindowAttributes)]
+    x.XGetClassHint.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(XClassHint)]
+    x.XFetchName.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_void_p)]
+    x.XGetTransientForHint.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong)]
+    x.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    x.XInternAtom.restype = ctypes.c_ulong
+    x.XGetWindowProperty.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_long, ctypes.c_long,
+        ctypes.c_int, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int),
+        ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_void_p),
+    ]
+    x.XUnmapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    x.XMapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    x.XFlush.argtypes = [ctypes.c_void_p]
+    x.XFree.argtypes = [ctypes.c_void_p]
+    x.XSetErrorHandler.argtypes = [_ERROR_HANDLER]
+    x.XSetErrorHandler.restype = ctypes.c_void_p
+    return x
+
+
+def _wm_class(x, dpy, wid):
+    hint = XClassHint()
+    if not x.XGetClassHint(dpy, wid, ctypes.byref(hint)):
+        return "", ""
+    name = ctypes.string_at(hint.res_name).decode("utf-8", "ignore") if hint.res_name else ""
+    cls = ctypes.string_at(hint.res_class).decode("utf-8", "ignore") if hint.res_class else ""
+    if hint.res_name:
+        x.XFree(hint.res_name)
+    if hint.res_class:
+        x.XFree(hint.res_class)
+    return name, cls
+
+
+def _has_title(x, dpy, wid, net_wm_name):
+    ptr = ctypes.c_void_p()
+    if x.XFetchName(dpy, wid, ctypes.byref(ptr)) and ptr.value:
+        title = ctypes.string_at(ptr.value).decode("utf-8", "ignore").strip()
+        x.XFree(ptr.value)
+        if title:
+            return True
+    atype = ctypes.c_ulong(); afmt = ctypes.c_int()
+    nitems = ctypes.c_ulong(); rest = ctypes.c_ulong(); data = ctypes.c_void_p()
+    rc = x.XGetWindowProperty(
+        dpy, wid, net_wm_name, 0, 256, 0, AnyPropertyType,
+        ctypes.byref(atype), ctypes.byref(afmt),
+        ctypes.byref(nitems), ctypes.byref(rest), ctypes.byref(data),
+    )
+    if rc == 0 and data.value:
+        title = ctypes.string_at(data.value, nitems.value).decode("utf-8", "ignore").strip() if nitems.value else ""
+        x.XFree(data.value)
+        if title:
+            return True
+    return False
+
+
+def _is_line_shadow(x, dpy, wid, net_wm_name, state=IsViewable):
+    attr = XWindowAttributes()
+    if not x.XGetWindowAttributes(dpy, wid, ctypes.byref(attr)):
+        return False
+    if attr.map_state != state or not attr.override_redirect:
+        return False
+    short_edge = min(attr.width, attr.height)
+    long_edge = max(attr.width, attr.height)
+    if short_edge > MAX_SHORT_EDGE or long_edge < MIN_LONG_EDGE:
+        return False
+    name, cls = _wm_class(x, dpy, wid)
+    if name.lower() != "line.exe" and cls.lower() != "line.exe":
+        return False
+    if _has_title(x, dpy, wid, net_wm_name):
+        return False
+    transient = ctypes.c_ulong(0)
+    if not x.XGetTransientForHint(dpy, wid, ctypes.byref(transient)) or transient.value == 0:
+        return False
+    return True
+
+
+def _line_running():
+    try:
+        for entry in os.scandir("/proc"):
+            if not entry.name.isdigit():
+                continue
+            try:
+                with open(f"/proc/{entry.name}/cmdline", "rb") as fp:
+                    cmd = fp.read().lower()
+            except OSError:
+                continue
+            if b"line.exe" in cmd or b"linelauncher.exe" in cmd:
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def _owner(x, dpy, wid):
+    """細邊條所屬的 LINE 視窗（WM_TRANSIENT_FOR）。"""
+    t = ctypes.c_ulong(0)
+    return t.value if x.XGetTransientForHint(dpy, wid, ctypes.byref(t)) else 0
+
+
+def _active_window(x, dpy, root, atom):
+    atype = ctypes.c_ulong(); afmt = ctypes.c_int()
+    n = ctypes.c_ulong(); rest = ctypes.c_ulong(); data = ctypes.c_void_p()
+    rc = x.XGetWindowProperty(dpy, root, atom, 0, 1, 0, AnyPropertyType,
+                              ctypes.byref(atype), ctypes.byref(afmt),
+                              ctypes.byref(n), ctypes.byref(rest), ctypes.byref(data))
+    if rc != 0 or not data.value:
+        return 0
+    val = ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[0] if n.value else 0
+    x.XFree(data.value)
+    return val
+
+
+def _viewable(x, dpy, wid):
+    attr = XWindowAttributes()
+    return bool(x.XGetWindowAttributes(dpy, wid, ctypes.byref(attr))) and attr.map_state == IsViewable
+
+
+class Strips:
+    """管理細邊條。hidden 只記「我們藏起來的」，LINE 自己藏的（例如最大化時）不會被我們叫回來。"""
+
+    def __init__(self, x, dpy, root):
+        self.x, self.dpy, self.root = x, dpy, root
+        self.net_wm_name = x.XInternAtom(dpy, b"_NET_WM_NAME", 0)
+        self.net_active = x.XInternAtom(dpy, b"_NET_ACTIVE_WINDOW", 0)
+        self.active = _active_window(x, dpy, root, self.net_active)
+        self.hidden = {}   # 邊條 → 所屬視窗
+
+    def check(self, wid):
+        """一個視窗剛出現或變動：是邊條而且所屬視窗不在使用中，就藏起來。"""
+        if not _is_line_shadow(self.x, self.dpy, wid, self.net_wm_name):
+            return
+        owner = _owner(self.x, self.dpy, wid)
+        if owner != self.active:
+            self.hidden[wid] = owner   # 先記錄再 unmap，才分得出是誰藏的
+            self.x.XUnmapWindow(self.dpy, wid)
+            self.x.XFlush(self.dpy)
+
+    def adopt(self):
+        """接手上一個 hide-shadow 藏起來的邊條（工具重啟時），否則 LINE 會一直無法縮放。"""
+        for wid in self.windows():
+            if _is_line_shadow(self.x, self.dpy, wid, self.net_wm_name, IsUnmapped):
+                owner = _owner(self.x, self.dpy, wid)
+                if _viewable(self.x, self.dpy, owner):
+                    self.hidden[wid] = owner
+        self.focus_changed()
+
+    def focus_changed(self):
+        self.active = _active_window(self.x, self.dpy, self.root, self.net_active)
+        for wid, owner in list(self.hidden.items()):
+            if owner == self.active and _viewable(self.x, self.dpy, owner):
+                del self.hidden[wid]
+                self.x.XMapWindow(self.dpy, wid)
+        self.x.XFlush(self.dpy)
+        self.sweep()
+
+    def windows(self):
+        """目前所有屬於 LINE 的頂層視窗。"""
+        r = ctypes.c_ulong(); p = ctypes.c_ulong()
+        kids = ctypes.POINTER(ctypes.c_ulong)(); n = ctypes.c_uint(0)
+        if not self.x.XQueryTree(self.dpy, self.root, ctypes.byref(r), ctypes.byref(p),
+                                 ctypes.byref(kids), ctypes.byref(n)):
+            return []
+        wids = [kids[i] for i in range(n.value)]
+        if kids:
+            self.x.XFree(kids)
+        return [w for w in wids if "line.exe" in (c.lower() for c in _wm_class(self.x, self.dpy, w))]
+
+    def sweep(self):
+        """檢查所有視窗；回傳有沒有看到 LINE。"""
+        wids = self.windows()
+        for wid in wids:
+            self.check(wid)
+        return bool(wids)
+
+
+def _single_instance():
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    fp = open(os.path.join(runtime, f"line-hide-shadow-{os.getuid()}.lock"), "w")
+    # 更新後舊的那個可能正在結束（最多約 3 秒），稍等一下再判斷是不是真的有人在跑
+    for attempt in range(12):
+        try:
+            fcntl.flock(fp.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if attempt == 11:
+                fp.close()
+                return None
+            time.sleep(0.5)
+    fp.write(f"{os.getpid()}\n")
+    fp.flush()
+    return fp
+
+
+def main():
+    ap = argparse.ArgumentParser(description="隱藏 LINE (Wine) 的陰影殘留視窗")
+    ap.add_argument("--daemon", action="store_true", help="一直常駐，不因 LINE 結束而離開")
+    args = ap.parse_args()
+
+    if not os.environ.get("DISPLAY"):
+        return 0
+    lock = _single_instance()
+    if lock is None:
+        return 0   # 已經有一個在跑了
+
+    running = True
+
+    def _stop(_s, _f):
+        nonlocal running
+        running = False
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+
+    try:
+        x = _load_libx11()
+    except OSError:
+        lock.close()
+        return 0
+    # 注意：回呼物件一定要留一個參照！否則會被 Python 回收，之後 Xlib 一回報錯誤
+    # （例如查詢剛被關掉的視窗）就會呼叫到已釋放的記憶體而 segfault，整個工具悄悄消失。
+    err_cb = _ERROR_HANDLER(lambda _d, _e: 0)
+    x.XSetErrorHandler(err_cb)
+    dpy = x.XOpenDisplay(None)
+    if not dpy:
+        lock.close()
+        return 0
+    root = x.XDefaultRootWindow(dpy)
+    x.XSelectInput(dpy, root, SubstructureNotifyMask | PropertyChangeMask)
+    x.XFlush(dpy)
+    xfd = x.XConnectionNumber(dpy)
+    ev = XEvent()
+
+    strips = Strips(x, dpy, root)
+    strips.adopt()
+    last_seen = time.monotonic()
+    last_sweep = last_seen
+
+    while running:
+        try:
+            if x.XPending(dpy) == 0:
+                select.select([xfd], [], [], 3.0)
+        except InterruptedError:
+            continue
+        while x.XPending(dpy) > 0:
+            x.XNextEvent(dpy, ctypes.byref(ev))
+            wid = ev.xmap.window
+            if ev.type in (MapNotify, ConfigureNotify):
+                strips.check(wid)
+            elif ev.type == DestroyNotify:
+                strips.hidden.pop(wid, None)
+            elif ev.type == PropertyNotify and wid == strips.net_active:
+                # XPropertyEvent 在這個位置放的是 atom
+                strips.focus_changed()
+        now = time.monotonic()
+        if now - last_sweep >= 5.0:
+            seen_line = strips.sweep()
+            last_sweep = now
+            if seen_line or _line_running():
+                last_seen = now
+            elif not args.daemon and now - last_seen >= 60.0:
+                break   # LINE 關掉超過 60 秒，結束自己
+
+    x.XCloseDisplay(dpy)
+    lock.close()
+    del err_cb
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

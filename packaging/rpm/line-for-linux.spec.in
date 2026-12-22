@@ -1,0 +1,76 @@
+Name:           line-for-linux
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        Run the Windows version of LINE on Linux with a bundled Wine
+License:        GPL-3.0-or-later
+URL:            https://github.com/hongfu553/line-for-linux
+Source0:        %{name}-%{version}.tar.gz
+BuildArch:      noarch
+Provides:       line-wine = %{version}-%{release}
+Obsoletes:      line-wine < 1.0.4
+
+Requires:       bash
+Requires:       coreutils
+# 用檔案路徑，Fedora 與 openSUSE 的套件名稱不同
+Requires:       /usr/bin/pgrep
+Requires:       curl
+Requires:       tar
+# cleanup-users.sh 用 runuser
+Requires:       util-linux
+Requires:       gawk
+Requires:       grep
+Requires:       sed
+Requires:       findutils
+Requires:       diffutils
+Requires:       /usr/bin/iconv
+Requires:       xz
+Requires:       file
+Requires:       icoutils
+Requires:       /usr/bin/xprop
+Requires:       fontconfig
+Requires:       openssl
+Requires:       osslsigncode
+Requires:       python3
+Requires:       zenity
+Recommends:     google-noto-sans-cjk-fonts
+Recommends:     zstd
+Suggests:       gnome-shell-extension-appindicator
+
+%description
+line-for-linux downloads a pinned, self-contained Wine build and the official LINE
+installer into the user's home directory and sets up a desktop entry, so LINE
+starts from the application menu like a native program. It also works around
+LINE-under-Wine problems (DLL signature checks, leftover window shadows, the
+"Open folder" action). No root access is needed after installation; the first
+run completes the setup automatically.
+
+This package does not contain LINE or Wine; they are downloaded on first use.
+
+%prep
+%autosetup
+
+%build
+# nothing to build
+
+%install
+make install DESTDIR=%{buildroot} PREFIX=%{_prefix} DOCDIR=%{_docdir}/%{name}
+
+%preun
+# $1 = 0 表示真正移除，升級時是 1
+if [ $1 -eq 0 ]; then
+    %{_datadir}/line-wine/cleanup-users.sh || :
+fi
+
+%files
+%license LICENSE
+%doc %{_docdir}/%{name}/README*.md
+%{_bindir}/line-for-linux
+%{_bindir}/line-wine
+%{_datadir}/line-wine/
+%{_datadir}/applications/line-wine.desktop
+%{_mandir}/man1/line-for-linux.1*
+%{_mandir}/man1/line-wine.1*
+
+%changelog
+* Mon Dec 21 2026 hongfu553 <148576720+hongfu553@users.noreply.github.com> - @VERSION@-1
+- Initial packaged release
