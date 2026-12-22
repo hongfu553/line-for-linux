@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # 用自帶的 Wine 把 Windows 版 LINE 安裝成 Linux 桌面應用程式（不需要 Bottles）。
 #
 # 用法：

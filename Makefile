@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # line-for-linux 套件的安裝與打包（指令也叫 line-for-linux，line-wine 是別名；安裝路徑仍是 share/line-wine）。
 #   make install [PREFIX=/usr] [DESTDIR=...]   安裝到系統（套件打包用）
 #   make dist                                  產生通用原始碼壓縮檔 dist/line-for-linux-<版本>.tar.gz

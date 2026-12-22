@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # 套件移除時（apt remove／dnf remove／pacman -R）由套件管理員以 root 呼叫：
 # 清掉每個使用者家目錄裡的 LINE、Wine、聊天資料與選單項目。備份（line-wine-backups）會保留。
 #

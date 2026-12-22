@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # 移除 LINE on Wine：.desktop、圖示、啟動腳本、Wine，以及（確認後）prefix。
 #
 # 用法：

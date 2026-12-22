@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # 在容器裡（root）用該發行版的工具建置套件：build-package.sh deb|rpm|arch 輸出資料夾
 # 原始碼唯讀掛在 /src。
 set -euo pipefail

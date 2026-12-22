@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # LINE (Windows 版) 啟動腳本：由 install.sh 複製到安裝目錄並填入路徑。
 # 下面兩行的 @@...@@ 佔位字串會在安裝時被替換成實際值。
 set -euo pipefail

@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # shellcheck disable=SC1091,SC2086,SC2329,SC2317
 # 在全新的發行版容器裡完整測試：建置 → 安裝套件 → 使用者安裝 LINE → 啟動 → 備份 → 移除。
 # 由 docker-test.sh 呼叫。/src 原始碼（唯讀）、/out 輸出、/cache 已下載的檔案（可無）、

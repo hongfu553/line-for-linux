@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 """隱藏 LINE (Wine) 在 X11/XWayland 下殘留的陰影視窗。
 
 LINE 主視窗四周有 8 個 override-redirect 的細視窗（四邊＋四角），它們同時是「陰影」和「拖曳縮放的把手」。
@@ -15,6 +17,7 @@ LINE 主視窗四周有 8 個 override-redirect 的細視窗（四邊＋四角�
   • 沒有視窗標題（真正的 LINE 視窗有標題）
   • 有 WM_TRANSIENT_FOR（指向真正的 LINE 視窗）
 
+辨識陰影視窗的條件參考 github.com/maker181/LineMessenger_Wine 的 setup-line-native 腳本。
 只靠 ctypes 呼叫 libX11，不需要額外的 Python 套件。
 用法：hide-shadow.py [--daemon]
   預設：LINE 行程消失約 60 秒後自動結束（給 line.sh 搭配啟動用）。

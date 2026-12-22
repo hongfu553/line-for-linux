@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # 第二階段（選做）：編譯一份套用 Wine MR !10060 的 Wine，讓 comdlg32 的
 # GetOpenFileName / GetSaveFileName / IFileDialog 改用 xdg-desktop-portal 的
 # FileChooser（也就是 GNOME 原生的檔案選擇器）。

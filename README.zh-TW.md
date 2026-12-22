@@ -78,7 +78,7 @@ tar -I zstd -xf line-prefix-*.tar.zst -C ~/.local/share/line-wine
 所有東西都在 `~/.local/share/line-wine/`：[Kron4ek 的 Wine](https://github.com/Kron4ek/Wine-Builds)（會核對 SHA-256）、LINE 專用的 Wine prefix，以及幾個小腳本。
 
 - **簽章檢查**：Windows 系統 DLL 沒有簽章時 LINE 會拒絕啟動，而 Wine 的 DLL 就沒有。`sign-dlls.sh` 會在你的電腦上產生一張自簽憑證，**只簽署這個 prefix 裡**的 DLL。LINE 會看簽署者的名稱，所以憑證上寫的是「Microsoft Windows」；它**不是** Microsoft 的憑證，不會加入任何信任清單，私鑰也不會離開你的電腦。做法來自 [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine)。
-- **視窗陰影**：LINE 用八個細視窗畫陰影，在 XWayland 下會蓋在其他程式上面。它們同時也是縮放視窗的把手，所以 `hide-shadow.py` 只在 LINE 不是使用中視窗時隱藏它們。
+- **視窗陰影**：LINE 用八個細視窗畫陰影，在 XWayland 下會蓋在其他程式上面。它們同時也是縮放視窗的把手，所以 `hide-shadow.py` 只在 LINE 不是使用中視窗時隱藏它們。辨識這些視窗的條件同樣參考自 [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine)。
 - **Open folder**：LINE 會執行 `explorer /select,…`，由一個小腳本接手，改用你的檔案管理員開啟。
 - **GNOME 原生檔案對話框**（實驗性）：`line-for-linux build-portal` 會編譯一份加上未合併補丁的 Wine，還沒有搭配 LINE 測試過。
 
@@ -94,4 +94,4 @@ tests/docker-test.sh     # 在每個支援的發行版上完整測試安裝
 
 ## 授權
 
-[GPL-3.0](LICENSE)
+Copyright (C) 2026 hongfu553。採用 [GNU 通用公共授權條款第 3 版](LICENSE)或（由你選擇）任何更新版本（`GPL-3.0-or-later`）。

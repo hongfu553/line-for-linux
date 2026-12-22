@@ -78,7 +78,7 @@ tar -I zstd -xf line-prefix-*.tar.zst -C ~/.local/share/line-wine
 Everything is in `~/.local/share/line-wine/`: a [Kron4ek Wine build](https://github.com/Kron4ek/Wine-Builds) (checked against its SHA-256 list), a dedicated Wine prefix, and small helper scripts.
 
 - **Signature check**: LINE refuses to start when Windows system DLLs are unsigned, and Wine's are. `sign-dlls.sh` creates a self-signed certificate on your computer and signs the DLLs *inside this prefix only*. LINE looks at the signer's name, so the certificate says "Microsoft Windows"; it is **not** a Microsoft certificate, is never added to any trust store, and its key never leaves your computer. The method comes from [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine).
-- **Window shadows**: LINE draws its shadow with eight thin windows that stay above other apps under XWayland. They are also the resize handles, so `hide-shadow.py` hides them only while LINE is not focused.
+- **Window shadows**: LINE draws its shadow with eight thin windows that stay above other apps under XWayland. They are also the resize handles, so `hide-shadow.py` hides them only while LINE is not focused. How it recognises these windows is also based on [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine).
 - **Open folder**: LINE runs `explorer /select,…`; a small script takes its place and opens your file manager.
 - **GNOME file dialogs** (experimental): `line-for-linux build-portal` compiles Wine with an unmerged patch. It is not tested with LINE.
 
@@ -94,4 +94,4 @@ Pushing a `v*` tag builds all packages on GitHub Actions and publishes a release
 
 ## License
 
-[GPL-3.0](LICENSE)
+Copyright (C) 2026 hongfu553. Licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version (`GPL-3.0-or-later`).

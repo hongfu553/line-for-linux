@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # 假的 explorer.exe：讓 LINE 的「Open folder」改用系統（GNOME Files）的檔案管理員。
 #
 # LINE 按「Open folder」時會執行 `explorer /select, C:\路徑\檔案`（沒有給完整路徑，所以 Windows 會先在

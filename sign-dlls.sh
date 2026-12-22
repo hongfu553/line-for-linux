@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # 用本機自簽憑證重新簽署 LINE prefix 裡的 Wine DLL，讓 LINE 的簽章檢查通過。
 #
 # LINE 啟動或安裝時會對 Windows 系統 DLL 做簽章檢查，失敗時跳出：

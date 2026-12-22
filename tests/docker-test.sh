@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # 用 Docker 在各發行版的全新容器裡做完整測試。
 # 用法：tests/docker-test.sh [映像...]    結果（紀錄、截圖、套件）放在 $OUT（預設 build/docker-test）
 # 環境變數 PKGS：放有已建好套件的資料夾，直接測這些套件。

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # 把 LINE 的 WINEPREFIX 打包成有時間戳的 tar.zst。
 # LINE 自動更新後若壞掉，可以用備份還原（還原方法見 README 或 --help）。
 #

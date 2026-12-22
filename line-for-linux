@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 hongfu553
 # line-for-linux：在 Linux 上用 Wine 執行 Windows 版 LINE 的包裝指令。
 # 套件把腳本裝在 @LIBDIR@，這個指令負責呼叫它們；LINE 本身與 Wine 都裝在使用者自己的家目錄
 # （~/.local/share/line-wine），所以不需要 root，每個使用者各自第一次執行時設定。

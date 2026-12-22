@@ -78,7 +78,7 @@ tar -I zstd -xf line-prefix-*.tar.zst -C ~/.local/share/line-wine
 すべて `~/.local/share/line-wine/` に置かれます。中身は [Kron4ek 版 Wine](https://github.com/Kron4ek/Wine-Builds)（SHA-256 を照合）、LINE 専用の Wine prefix、そして小さな補助スクリプトです。
 
 - **署名チェック**：LINE は Windows のシステム DLL に署名がないと起動しませんが、Wine の DLL には署名がありません。`sign-dlls.sh` はお使いのコンピューター上で自己署名証明書を作り、**この prefix の中の DLL だけ**に署名します。LINE は署名者の名前を見るため、証明書の名義は「Microsoft Windows」です。これは Microsoft の証明書では**なく**、信頼済みの証明書として登録されることも、秘密鍵が外部に送られることもありません。この方法は [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine) を参考にしています。
-- **ウィンドウの影**：LINE は 8 個の細いウィンドウで影を描いており、XWayland では他のアプリの上に残ってしまいます。これらはサイズ変更のつまみも兼ねているため、`hide-shadow.py` は LINE が非アクティブのときだけ隠します。
+- **ウィンドウの影**：LINE は 8 個の細いウィンドウで影を描いており、XWayland では他のアプリの上に残ってしまいます。これらはサイズ変更のつまみも兼ねているため、`hide-shadow.py` は LINE が非アクティブのときだけ隠します。これらのウィンドウの判別条件も [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine) を参考にしています。
 - **フォルダを開く**：LINE が実行する `explorer /select,…` を小さなスクリプトが受け取り、普段のファイルマネージャーで開きます。
 - **GNOME のファイル選択画面**（実験的）：`line-for-linux build-portal` で、未統合のパッチを当てた Wine をビルドできます。LINE との組み合わせは未検証です。
 
@@ -94,4 +94,4 @@ tests/docker-test.sh     # 対応する全ディストリビューションで�
 
 ## ライセンス
 
-[GPL-3.0](LICENSE)
+Copyright (C) 2026 hongfu553. [GNU General Public License バージョン 3](LICENSE)、または（任意で）それ以降のバージョンの下で利用できます（`GPL-3.0-or-later`）。
