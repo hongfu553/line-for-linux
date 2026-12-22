@@ -26,25 +26,25 @@ case "$ID" in
         get_pkg deb
         t "apt 安裝套件" sh_ "apt-get install -y --no-install-recommends $pkg/*.deb"
         remove="apt-get remove -y line-for-linux"
-        extra="apt-get install -y --no-install-recommends xvfb x11-utils ffmpeg libgl1 libgl1-mesa-dri zstd fonts-noto-cjk" ;;
+        extra="apt-get install -y --no-install-recommends xvfb x11-utils xdotool ffmpeg libgl1 libgl1-mesa-dri zstd fonts-noto-cjk fonts-noto-color-emoji" ;;
     fedora)
         [ -d /pkgs ] || t "安裝建置工具" dnf install -y rpm-build make desktop-file-utils
         get_pkg rpm
         t "dnf 安裝套件" sh_ "dnf install -y --setopt=install_weak_deps=False $pkg/*.rpm"
         remove="dnf remove -y line-for-linux"
-        extra="dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xwininfo ffmpeg-free mesa-dri-drivers mesa-libGL mesa-libEGL zstd google-noto-sans-cjk-fonts" ;;
+        extra="dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xwininfo xdotool ffmpeg-free mesa-dri-drivers mesa-libGL mesa-libEGL zstd google-noto-sans-cjk-fonts" ;;
     opensuse*)
         [ -d /pkgs ] || t "安裝建置工具" zypper -n install --no-recommends rpm-build make gzip tar
         get_pkg rpm
         t "zypper 安裝套件" sh_ "zypper -n install --no-recommends --allow-unsigned-rpm $pkg/*.rpm"
         remove="zypper -n remove line-for-linux"
-        extra="zypper -n install --no-recommends xorg-x11-server-Xvfb xwininfo ffmpeg Mesa-dri Mesa-libGL1 Mesa-libEGL1 zstd google-noto-sans-tc-fonts" ;;
+        extra="zypper -n install --no-recommends xorg-x11-server-Xvfb xwininfo xdotool ffmpeg Mesa-dri Mesa-libGL1 Mesa-libEGL1 zstd google-noto-sans-tc-fonts" ;;
     arch)
         [ -d /pkgs ] || t "安裝建置工具" pacman -Syu --noconfirm --needed base-devel
         get_pkg arch
         t "pacman 安裝套件" sh_ "pacman -Sy >/dev/null; pacman -U --noconfirm $pkg/*.pkg.tar.zst"
         remove="pacman -R --noconfirm line-for-linux"
-        extra="pacman -S --noconfirm --needed xorg-server-xvfb xorg-xwininfo ffmpeg mesa zstd noto-fonts-cjk" ;;
+        extra="pacman -S --noconfirm --needed xorg-server-xvfb xorg-xwininfo xdotool ffmpeg mesa zstd noto-fonts-cjk" ;;
 esac
 mkdir -p "/out/packages"; cp $pkg/* /out/packages/ 2>/dev/null
 
@@ -72,10 +72,26 @@ done
 sleep 6
 ffmpeg -loglevel error -y -f x11grab -video_size 1280x800 -i :7 -frames:v 1 /tmp/shot.png
 pgrep -f 'LINE\.exe run' >/dev/null && [ -n "$w" ]; r=$?
+# 把視窗關到系統匣再開一次：視窗要回來，而且不會出現第二個 LINE
+click_close() { xdotool mousemove $1 $2 sleep .3 click 1; sleep 3; }
+eval "$(xwininfo -id "$w" | awk '/Absolute.*X/{print "wx="$NF} /Absolute.*Y/{print "wy="$NF} /Width/{print "ww="$NF}')"
+click_close $((wx + ww - 15)) $((wy + 15))
+line_window() { for i in $(xwininfo -root -tree | grep '"LINE": ("line.exe"' | awk '{print $1}'); do xwininfo -id "$i" | grep -q IsViewable && return 0; done; return 1; }
+line_window && echo "視窗沒有關掉" >>/tmp/run.log && hid=0 || hid=1
+before=$(pgrep -f 'LINE\.exe run')
+timeout 30 line-for-linux run >/dev/null 2>&1
+for i in $(seq 20); do sleep 1; [ "$(pgrep -f 'LINE\.exe run')" = "$before" ] && line_window && break; done
+[ "$(pgrep -f 'LINE\.exe run')" = "$before" ] && [ "$hid" = 1 ] && line_window && touch /tmp/second.ok
+# 標記檔清理：只刪真正的標記檔
+dl=$HOME/Downloads; printf x >"$dl/a.jpg"; printf '[ZoneTransfer]\r\nZoneId=3\r\n' >"$dl/a.jpg:Zone.Identifier"; printf 'note' >"$dl/b:Zone.Identifier"
+sleep 12; [ -e "$dl/a.jpg" ] && [ -e "$dl/b:Zone.Identifier" ] && [ ! -e "$dl/a.jpg:Zone.Identifier" ] && touch /tmp/marker.ok
 WINEPREFIX=$HOME/.local/share/line-wine/prefix $HOME/.local/share/line-wine/wine/bin/wineserver -k
 sleep 2; pkill -f hide-shadow; pkill Xvfb; exit $r
 IN
 t "啟動 LINE 並出現登入視窗" su tester -c "bash /tmp/launch.sh"
+t "縮到系統匣後再開一次會叫出視窗" test -e /tmp/second.ok
+t "清理下載資料夾的標記檔" test -e /tmp/marker.ok
+t "點陣 emoji 字型已有替代字型" sh_ "fc-list -f '%{family[0]}\n' ':outline=false:color=true' | sort -u | while read -r f; do [ -s \"$D/prefix/drive_c/windows/Fonts/line-placeholder-\${f//[^A-Za-z0-9]/_}.ttf\" ] || exit 1; done"
 cp /tmp/shot.png "/out/$name.png" 2>/dev/null; cat /tmp/run.log >>"/out/$name.log" 2>/dev/null
 t "備份" as_user "line-for-linux backup /home/tester/bk && ls /home/tester/bk/*.tar.zst"
 t "移除套件" $remove

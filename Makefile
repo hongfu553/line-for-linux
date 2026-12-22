@@ -17,7 +17,7 @@ MANDIR    = $(PREFIX)/share/man/man1
 DOCDIR    = $(PREFIX)/share/doc/$(PKG)
 
 SCRIPTS   = install.sh line.sh sign-dlls.sh uninstall.sh backup.sh build-wine-portal.sh \
-            explorer-shim.sh hide-shadow.py cleanup-users.sh
+            explorer-shim.sh hide-shadow.py font-placeholder.py cleanup-users.sh
 DIST_FILES = $(SCRIPTS) $(PKG) VERSION Makefile README.md README.zh-TW.md README.ja.md tests LICENSE .gitignore packaging
 DEB_ROOT   = build/deb/$(PKG)_$(VERSION)_all
 DEB        = dist/$(PKG)_$(VERSION)_all.deb
@@ -86,7 +86,7 @@ check:
 	    shellcheck -S warning install.sh line.sh sign-dlls.sh uninstall.sh backup.sh build-wine-portal.sh explorer-shim.sh cleanup-users.sh tests/*.sh $(PKG) \
 	    && echo "shellcheck OK"; \
 	else echo "沒有 shellcheck，略過"; fi
-	python3 -m py_compile hide-shadow.py && echo "python OK"; rm -rf __pycache__
+	python3 -m py_compile hide-shadow.py font-placeholder.py && echo "python OK"; rm -rf __pycache__
 	desktop-file-validate packaging/line-wine.desktop && echo "desktop OK"
 
 clean:

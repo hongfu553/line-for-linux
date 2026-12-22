@@ -91,7 +91,7 @@ fi
 
 # 2. 除了 prefix 以外的東西：Wine、啟動腳本、圖示、快取
 shopt -s nullglob dotglob
-for path in "$INSTALL_DIR"/{wine,wine-portal,line.sh,sign-dlls.sh,hide-shadow.py,explorer-shim.sh,cert,line.png,cache,install.log,.state,.wine.extracting} \
+for path in "$INSTALL_DIR"/{wine,wine-portal,line.sh,sign-dlls.sh,hide-shadow.py,font-placeholder.py,explorer-shim.sh,cert,line.png,cache,install.log,.state,.wine.extracting} \
             "$INSTALL_DIR"/wine-portal.old-* "$INSTALL_DIR"/wine.old-*; do
     if [[ -e "$path" || -L "$path" ]]; then
         rm -rf "$path"

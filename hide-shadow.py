@@ -18,23 +18,29 @@ LINE 主視窗四周有 8 個 override-redirect 的細視窗（四邊＋四角�
   • 有 WM_TRANSIENT_FOR（指向真正的 LINE 視窗）
 
 辨識陰影視窗的條件參考 github.com/maker181/LineMessenger_Wine 的 setup-line-native 腳本。
+另外順便清理 LINE 下載檔案時留下的「檔名:Zone.Identifier」（見 Markers）。
 只靠 ctypes 呼叫 libX11，不需要額外的 Python 套件。
 用法：hide-shadow.py [--daemon]
   預設：LINE 行程消失約 60 秒後自動結束（給 line.sh 搭配啟動用）。
   --daemon：一直常駐。
+  --show-line：叫出已在執行的 LINE 視窗（雙擊它的系統匣圖示）後結束；找不到圖示時結束碼 1。
 """
 import argparse
 import ctypes
 import fcntl
+import glob
 import os
 import select
 import signal
+import stat
 import sys
 import time
 
 # X11 常數
 SubstructureNotifyMask = 1 << 19
 PropertyChangeMask = 1 << 22
+ButtonPress = 4
+ButtonRelease = 5
 IsUnmapped = 0
 IsViewable = 2
 DestroyNotify = 17
@@ -85,6 +91,18 @@ class XEvent(ctypes.Union):
     ]
 
 
+class _XButtonEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int), ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
+        ("window", ctypes.c_ulong), ("root", ctypes.c_ulong), ("subwindow", ctypes.c_ulong),
+        ("time", ctypes.c_ulong), ("x", ctypes.c_int), ("y", ctypes.c_int),
+        ("x_root", ctypes.c_int), ("y_root", ctypes.c_int), ("state", ctypes.c_uint),
+        ("button", ctypes.c_uint), ("same_screen", ctypes.c_int),
+        ("_pad", ctypes.c_long * 12),
+    ]
+
+
 _ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
 
 
@@ -120,6 +138,12 @@ def _load_libx11():
     x.XUnmapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
     x.XMapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
     x.XFlush.argtypes = [ctypes.c_void_p]
+    x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    x.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
+    x.XTranslateCoordinates.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
+        ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_ulong),
+    ]
     x.XFree.argtypes = [ctypes.c_void_p]
     x.XSetErrorHandler.argtypes = [_ERROR_HANDLER]
     x.XSetErrorHandler.restype = ctypes.c_void_p
@@ -205,10 +229,11 @@ def _owner(x, dpy, wid):
     return t.value if x.XGetTransientForHint(dpy, wid, ctypes.byref(t)) else 0
 
 
-def _active_window(x, dpy, root, atom):
+def _window_value(x, dpy, wid, atom):
+    """讀出視窗屬性的第一個數值（視窗編號、PID…），沒有就是 0。"""
     atype = ctypes.c_ulong(); afmt = ctypes.c_int()
     n = ctypes.c_ulong(); rest = ctypes.c_ulong(); data = ctypes.c_void_p()
-    rc = x.XGetWindowProperty(dpy, root, atom, 0, 1, 0, AnyPropertyType,
+    rc = x.XGetWindowProperty(dpy, wid, atom, 0, 1, 0, AnyPropertyType,
                               ctypes.byref(atype), ctypes.byref(afmt),
                               ctypes.byref(n), ctypes.byref(rest), ctypes.byref(data))
     if rc != 0 or not data.value:
@@ -223,6 +248,60 @@ def _viewable(x, dpy, wid):
     return bool(x.XGetWindowAttributes(dpy, wid, ctypes.byref(attr))) and attr.map_state == IsViewable
 
 
+def _children(x, dpy, wid):
+    r = ctypes.c_ulong(); p = ctypes.c_ulong()
+    kids = ctypes.POINTER(ctypes.c_ulong)(); n = ctypes.c_uint(0)
+    if not x.XQueryTree(dpy, wid, ctypes.byref(r), ctypes.byref(p), ctypes.byref(kids), ctypes.byref(n)):
+        return []
+    wids = [kids[i] for i in range(n.value)]
+    if kids:
+        x.XFree(kids)
+    return wids
+
+
+def _in_prefix(pid, prefix):
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as fp:
+            return b"WINEPREFIX=" + os.fsencode(prefix) in fp.read().split(b"\0")
+    except OSError:
+        return False
+
+
+def show_line(x, dpy, prefix):
+    """雙擊 LINE 的系統匣圖示，叫出視窗。
+
+    LINE 縮到系統匣後，再執行一次 LINE 並不會叫出視窗，只有雙擊圖示可以。圖示是 Wine 的 explorer.exe
+    建立的小視窗，可能嵌在桌面的系統匣裡（不是 root 的直接子視窗），所以往下找幾層。
+    事件直接送給圖示視窗，不會移動使用者的滑鼠。
+    """
+    root = x.XDefaultRootWindow(dpy)
+    pid_atom = x.XInternAtom(dpy, b"_NET_WM_PID", 0)
+    level = [root]
+    for _ in range(4):
+        level = [child for wid in level for child in _children(x, dpy, wid)]
+        for wid in level:
+            attr = XWindowAttributes()
+            if "explorer.exe" not in (c.lower() for c in _wm_class(x, dpy, wid)) \
+               or not x.XGetWindowAttributes(dpy, wid, ctypes.byref(attr)) or attr.map_state != IsViewable \
+               or not 8 <= attr.height <= 64 or attr.width < 8 \
+               or not _in_prefix(_window_value(x, dpy, wid, pid_atom), prefix):
+                continue
+            # 沒有系統匣時，Wine 會自己開一條橫的，圖示在最左邊
+            px = py = attr.height // 2
+            rx = ctypes.c_int(); ry = ctypes.c_int(); sub = ctypes.c_ulong()
+            x.XTranslateCoordinates(dpy, wid, root, px, py, ctypes.byref(rx), ctypes.byref(ry), ctypes.byref(sub))
+            for _click in range(2):
+                for kind, mask, state in ((ButtonPress, 1 << 2, 0), (ButtonRelease, 1 << 3, 1 << 8)):
+                    event = _XButtonEvent(
+                        type=kind, display=dpy, window=wid, root=root, time=int(time.monotonic() * 1000) & 0xFFFFFFFF,
+                        x=px, y=py, x_root=rx.value, y_root=ry.value, state=state, button=1, same_screen=1)
+                    x.XSendEvent(dpy, wid, 0, mask, ctypes.byref(event))
+                    x.XSync(dpy, 0)
+                    time.sleep(0.04)
+            return True
+    return False
+
+
 class Strips:
     """管理細邊條。hidden 只記「我們藏起來的」，LINE 自己藏的（例如最大化時）不會被我們叫回來。"""
 
@@ -230,7 +309,7 @@ class Strips:
         self.x, self.dpy, self.root = x, dpy, root
         self.net_wm_name = x.XInternAtom(dpy, b"_NET_WM_NAME", 0)
         self.net_active = x.XInternAtom(dpy, b"_NET_ACTIVE_WINDOW", 0)
-        self.active = _active_window(x, dpy, root, self.net_active)
+        self.active = _window_value(x, dpy, root, self.net_active)
         self.hidden = {}   # 邊條 → 所屬視窗
 
     def check(self, wid):
@@ -253,7 +332,7 @@ class Strips:
         self.focus_changed()
 
     def focus_changed(self):
-        self.active = _active_window(self.x, self.dpy, self.root, self.net_active)
+        self.active = _window_value(self.x, self.dpy, self.root, self.net_active)
         for wid, owner in list(self.hidden.items()):
             if owner == self.active and _viewable(self.x, self.dpy, owner):
                 del self.hidden[wid]
@@ -263,15 +342,7 @@ class Strips:
 
     def windows(self):
         """目前所有屬於 LINE 的頂層視窗。"""
-        r = ctypes.c_ulong(); p = ctypes.c_ulong()
-        kids = ctypes.POINTER(ctypes.c_ulong)(); n = ctypes.c_uint(0)
-        if not self.x.XQueryTree(self.dpy, self.root, ctypes.byref(r), ctypes.byref(p),
-                                 ctypes.byref(kids), ctypes.byref(n)):
-            return []
-        wids = [kids[i] for i in range(n.value)]
-        if kids:
-            self.x.XFree(kids)
-        return [w for w in wids if "line.exe" in (c.lower() for c in _wm_class(self.x, self.dpy, w))]
+        return [w for w in _children(self.x, self.dpy, self.root) if "line.exe" in (c.lower() for c in _wm_class(self.x, self.dpy, w))]
 
     def sweep(self):
         """檢查所有視窗；回傳有沒有看到 LINE。"""
@@ -279,6 +350,53 @@ class Strips:
         for wid in wids:
             self.check(wid)
         return bool(wids)
+
+
+class Markers:
+    """清理 Windows 的「來自網際網路」標記檔。
+
+    Windows 把標記藏在檔案的替代資料流，Linux 沒有這個功能，於是變成「原檔名:Zone.Identifier」這種獨立檔案。
+    只看 prefix 的 Downloads（連到使用者的下載資料夾，不含子資料夾），只刪本工具啟動後才出現、
+    而且內容確實是 [ZoneTransfer] 的一般檔案。資料夾沒有變動時只做一次 stat。
+    """
+
+    SUFFIX = ":Zone.Identifier"
+    MAX_SIZE = 4096      # 標記檔通常不到 200 位元組
+    RETRY_SECONDS = 60   # LINE 可能還沒寫完內容，這段時間內會再檢查
+
+    def __init__(self, prefix):
+        self.since = time.time()
+        found = glob.glob(os.path.join(glob.escape(prefix), "drive_c", "users", "*", "Downloads"))
+        self.folders = {os.path.realpath(p): None for p in found}   # 資料夾 → 上次看到的 mtime
+
+    def clean(self):
+        for folder, seen in self.folders.items():
+            try:
+                changed = os.stat(folder).st_mtime_ns
+                if changed != seen:
+                    # 還有沒寫完的就不記 mtime，下一輪再看一次
+                    self.folders[folder] = None if self._clean_folder(folder) else changed
+            except OSError:
+                continue
+
+    def _clean_folder(self, folder):
+        pending = False
+        with os.scandir(folder) as entries:
+            names = [e.path for e in entries if e.name.endswith(self.SUFFIX) and e.name != self.SUFFIX]
+        for path in names:
+            try:
+                info = os.lstat(path)
+                if not stat.S_ISREG(info.st_mode) or info.st_size > self.MAX_SIZE or info.st_ctime < self.since:
+                    continue
+                with open(path, "rb") as fp:
+                    content = fp.read(self.MAX_SIZE).replace(b"\0", b"")   # 可能是 UTF-16
+                if b"[ZoneTransfer]" in content:
+                    os.unlink(path)
+                elif time.time() - info.st_ctime < self.RETRY_SECONDS:
+                    pending = True
+            except OSError:
+                continue
+        return pending
 
 
 def _single_instance():
@@ -302,10 +420,18 @@ def _single_instance():
 def main():
     ap = argparse.ArgumentParser(description="隱藏 LINE (Wine) 的陰影殘留視窗")
     ap.add_argument("--daemon", action="store_true", help="一直常駐，不因 LINE 結束而離開")
+    ap.add_argument("--show-line", action="store_true", help="叫出已在執行的 LINE 視窗後結束")
     args = ap.parse_args()
+    prefix = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prefix")
 
     if not os.environ.get("DISPLAY"):
         return 0
+    if args.show_line:
+        x = _load_libx11()
+        err_cb = _ERROR_HANDLER(lambda _d, _e: 0)   # 要留參照，理由見下面
+        x.XSetErrorHandler(err_cb)
+        dpy = x.XOpenDisplay(None)
+        return 0 if dpy and show_line(x, dpy, prefix) else 1
     lock = _single_instance()
     if lock is None:
         return 0   # 已經有一個在跑了
@@ -339,6 +465,7 @@ def main():
 
     strips = Strips(x, dpy, root)
     strips.adopt()
+    markers = Markers(prefix)
     last_seen = time.monotonic()
     last_sweep = last_seen
 
@@ -362,11 +489,13 @@ def main():
         if now - last_sweep >= 5.0:
             seen_line = strips.sweep()
             last_sweep = now
+            markers.clean()
             if seen_line or _line_running():
                 last_seen = now
             elif not args.daemon and now - last_seen >= 60.0:
                 break   # LINE 關掉超過 60 秒，結束自己
 
+    markers.clean()
     x.XCloseDisplay(dpy)
     lock.close()
     del err_cb

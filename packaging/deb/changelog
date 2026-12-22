@@ -1,3 +1,15 @@
+line-for-linux (1.1.1) unstable; urgency=medium
+
+  * Fix LINE closing at random when a bitmap-only colour emoji font such as
+    Noto Color Emoji is installed.
+  * Fix LINE's media player aborting on startup.
+  * Delete the ":Zone.Identifier" files LINE leaves next to downloads.
+  * Opening LINE from the menu while it is running shows its window.
+  * Use about 200 MB less disk space; remove old Wine versions after updates.
+  * Always verify the Wine download against a built-in checksum.
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Wed, 23 Dec 2026 02:15:00 +0800
+
 line-for-linux (1.1.0) unstable; urgency=medium
 
   * Messages in English, Traditional Chinese and Japanese; LINE follows the

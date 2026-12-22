@@ -21,6 +21,9 @@ export LANG="${LINE_LANG:-zh_TW.UTF-8}"
 unset LC_ALL LC_MESSAGES
 # 不讓 Wine 在 Linux 選單裡產生 .desktop 捷徑（我們自己有一個）
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}winemenubuilder.exe=d"
+# LINE 的影音播放器需要 std::cyl_bessel_i，Wine 內建的 msvcp140_2 沒有實作，會一啟動就中止；
+# 改用 LINE 自己附的微軟版本（其他 DLL 不動）
+export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;msvcp140_2=n,b"
 
 # 強制走 XWayland：Wine 的 Wayland driver 目前會讓視窗無法調整大小
 unset WAYLAND_DISPLAY
@@ -46,7 +49,7 @@ if [[ ! -f "$LINE_EXE" ]]; then
     exit 1
 fi
 
-# 已經在執行就不要再開第二個實例：
+# 判斷 LINE 是否已經在執行：
 # 找 LINE 相關行程，並確認它屬於這個 prefix（看 /proc/<pid>/environ 的 WINEPREFIX）。
 line_running() {
     local pid
@@ -61,9 +64,12 @@ line_running() {
 # ---------------------------------------------------------------------------
 # 陰影修正：LINE 在 XWayland 下會留下一堆 override-redirect 的小陰影視窗，
 # 殘留在其他應用程式上面（Wine Bug #43030）。背景啟動 hide-shadow.py 把它們 unmap 掉，
-# 它會在 LINE 關閉後自動結束。需要 python3 + libX11，缺了就略過（只是沒有陰影修正，不影響使用）。
+# 它會在 LINE 關閉後自動結束，也會順便清理下載資料夾裡新出現的「:Zone.Identifier」標記檔。
+# 需要 python3 + libX11，缺了就略過（只是沒有陰影修正，不影響使用）。
 # ---------------------------------------------------------------------------
 SHADOW_HELPER="$INSTALL_DIR/hide-shadow.py"
+# LINE 沒在執行時，先結束上次留下來的（它會多等 60 秒才離開，而且可能是更新前的舊版）
+line_running || pkill -u "$(id -u)" -f "$INSTALL_DIR/hide-shadow\.py" 2>/dev/null || true
 if [[ -f "$SHADOW_HELPER" ]] && command -v python3 >/dev/null 2>&1 \
    && python3 -c 'import ctypes; ctypes.CDLL("libX11.so.6")' >/dev/null 2>&1; then
     # 拿掉 WINEPREFIX：否則 LINE 剛關閉時，簽署／備份／解除安裝會把這個小工具誤認成還在執行的 LINE
@@ -87,21 +93,30 @@ if [[ -f "$SHIM_SRC" ]]; then
     done
 fi
 
-SHOW_ONLY=0
-if [[ "${1:-}" == "--show" ]]; then
-    SHOW_ONLY=1
-    shift
+# ---------------------------------------------------------------------------
+# 彩色 emoji 閃退修正：只有點陣圖的字型（例如 Noto Color Emoji）會讓 LINE 用的 Qt 讀到無效位址而隨機閃退。
+# 在 prefix 放一個同名的空白字型蓋掉它（原理見 font-placeholder.py），不影響系統字型。
+# ---------------------------------------------------------------------------
+PLACEHOLDER="$INSTALL_DIR/font-placeholder.py"
+if [[ -f "$PLACEHOLDER" ]] && command -v fc-list >/dev/null 2>&1; then
+    while IFS= read -r family; do
+        [[ -n "$family" ]] || continue
+        font="$WINEPREFIX/drive_c/windows/Fonts/line-placeholder-${family//[^A-Za-z0-9]/_}.ttf"
+        [[ -s "$font" ]] || python3 "$PLACEHOLDER" "$family" "$font" >/dev/null 2>&1 || true
+    done < <(fc-list -f '%{family[0]}\n' ':outline=false:color=true' 2>/dev/null | sort -u)
 fi
 
+[[ "${1:-}" != "--show" ]] || shift   # 舊參數，現在是預設行為
+
 if line_running; then
-    if (( SHOW_ONLY )); then
-        # LINE 是單一實例：再執行一次啟動器，會通知已在跑的那個把視窗叫出來，這個新行程隨即結束。
-        cd "$(dirname "$LINE_EXE")"
-        exec "$WINE_DIR/bin/wine" "$LINE_EXE" "$@"
-    fi
-    echo "LINE 已經在執行中，請點系統匣的 LINE 圖示。 / LINE is already running; click its tray icon. / LINE は起動中です。トレイアイコンをクリックしてください。" >&2
-    exit 0
+    # 叫出已在執行的 LINE 的視窗；找不到它的系統匣圖示時，改為再執行一次（LINE 是單一實例，不會開出第二個）
+    python3 "$SHADOW_HELPER" --show-line 2>/dev/null && exit 0
+    cd "$(dirname "$LINE_EXE")"
+    exec "$WINE_DIR/bin/wine" "$LINE_EXE" "$@"
 fi
+
+# LINE 每次執行都會留下一些空的鎖檔，沒在執行時清掉
+find "$WINEPREFIX"/drive_c/users/*/AppData/Local/Temp -maxdepth 1 -type f -name 'Ticket_*.lock' -delete 2>/dev/null || true
 
 # ---------------------------------------------------------------------------
 # DLL 簽章：LINE 會拒絕沒有簽章的系統 DLL（NO_SIGNATURE）。

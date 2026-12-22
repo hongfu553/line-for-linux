@@ -101,6 +101,13 @@ has_signature() {
     fi
 }
 
+# 是不是 PE 檔（0x3c 指到的位置是 "PE\0\0"）
+is_pe() {
+    local off
+    off="$(od -An -tu4 -j60 -N4 "$1" 2>/dev/null | tr -d ' ')"
+    [[ -n "$off" && "$(od -An -tx1 -j"$off" -N4 "$1" 2>/dev/null | tr -d ' ')" == 50450000 ]]
+}
+
 strip_signature() {   # 來源 目的
     if [[ "$TOOL" == sbsigntools ]]; then
         cp -f "$1" "$2" && sbattach --remove "$2" >/dev/null 2>&1
@@ -205,8 +212,12 @@ sign_one() {
         n_signed=$((n_signed + 1))
     else
         rm -f "$tmp" "$tmp2"
-        n_failed=$((n_failed + 1))
-        failed_list+=("${f#"$WIN_DIR"/}")
+        if is_pe "$f"; then
+            n_failed=$((n_failed + 1))
+            failed_list+=("${f#"$WIN_DIR"/}")
+        else
+            n_skipped=$((n_skipped + 1))   # 16 位元的舊式 DLL 沒有簽章欄位，LINE 也不會載入
+        fi
     fi
 }
 
@@ -242,7 +253,7 @@ fi
 
 printf '\n    簽署結果：已簽 %d、略過 %d、失敗 %d\n' "$n_signed" "$n_skipped" "$n_failed"
 if (( n_failed )); then
-    warn "以下檔案簽署失敗（通常是非 PE 檔，可忽略；若 LINE 報的正是其中之一再回報）："
+    warn "以下檔案簽署失敗："
     printf '      %s\n' "${failed_list[@]:0:20}" >&2
     (( ${#failed_list[@]} > 20 )) && printf '      …共 %d 個\n' "${#failed_list[@]}" >&2
 fi

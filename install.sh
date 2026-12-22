@@ -24,6 +24,11 @@ WINE_VERSION="11.23"
 #   auto         32 位元函式庫齊全就用 amd64，否則自動改用 amd64-wow64（不必另外裝 i386 套件）
 WINE_FLAVOR="${LINE_WINE_FLAVOR:-auto}"
 WINE_REPO="Kron4ek/Wine-Builds"
+# 官方 sha256sums.txt 的值；換 WINE_VERSION 時要一起更新
+declare -A WINE_SHA256=(
+    [11.23-amd64]=88e3959f69191ac0931f595b80fdbfce5d1cd72c621bddba3e152d66ca8742c0
+    [11.23-amd64-wow64]=9f5cda8a0f5f8ca0e08337fd133952ae49f0eddf9f63a6879ccec47cdfcc294d
+)
 # LINE 官方下載頁（line.me/en/download）目前的 Windows 下載連結（2026-12 確認）
 # line.me 下載頁給的 LineInst.exe 只是下載器（有視窗）；真正的安裝程式是 NSIS，支援 /S 靜默安裝。網址由官方的 installer.json 提供。
 LINE_INSTALLER_JSON="https://desktop.line-scdn.net/win/bin/real/installer/installer.json"
@@ -416,12 +421,19 @@ check_session() {
 # ---------------------------------------------------------------------------
 # 步驟 2：下載 Wine
 # ---------------------------------------------------------------------------
+# 移除編譯程式才需要的標頭檔與靜態函式庫（約 200 MB），執行 LINE 用不到
+trim_wine() {
+    rm -rf "${1:?}/include"
+    find "$1/lib" -type f -name '*.a' -delete
+}
+
 install_wine() {
     step 2 "下載 Wine ${WINE_VERSION}（${WINE_FLAVOR}）"
     local want="${WINE_VERSION}-${WINE_FLAVOR}"
     if [[ -x "$WINE_DIR/bin/wine" && -f "$WINE_DIR/.line-wine-version" ]] \
         && [[ "$(cat "$WINE_DIR/.line-wine-version")" == "$want" ]]; then
         skip "Wine $want 已安裝於 $WINE_DIR"
+        trim_wine "$WINE_DIR"
         return 0
     fi
     if [[ -e "$WINE_DIR" ]]; then
@@ -429,27 +441,15 @@ install_wine() {
         [[ -f "$WINE_DIR/.line-wine-version" ]] && old_ver="$(cat "$WINE_DIR/.line-wine-version")"
         [[ -n "$old_ver" ]] \
             || die "$WINE_DIR 已存在，但不是本腳本安裝的 Wine。請先手動移走它再重新執行。"
-        info "升級 Wine：$old_ver → $want（舊版改名保留為 wine.old-$old_ver）"
+        info "升級 Wine：$old_ver → $want（完成後會刪除舊版）"
         rm -rf "$INSTALL_DIR/wine.old-$old_ver"
         mv "$WINE_DIR" "$INSTALL_DIR/wine.old-$old_ver"
     fi
 
     local asset="wine-${want}.tar.xz"
-    local base="https://github.com/${WINE_REPO}/releases/download/${WINE_VERSION}"
-    local url="$base/$asset"
-
-    # 用 GitHub API 確認 release 與檔案真的存在（API 被限流時就直接用推算的網址）
-    local api_json
-    if api_json="$(fetch_text "https://api.github.com/repos/${WINE_REPO}/releases/tags/${WINE_VERSION}" 2>/dev/null)"; then
-        local found
-        found="$(grep -oE '"browser_download_url": *"[^"]+"' <<<"$api_json" | grep -oE 'https://[^"]+' \
-                 | grep -F "/$asset" | head -n1 || true)"
-        [[ -n "$found" ]] || die "GitHub release ${WINE_VERSION} 裡沒有 $asset，請檢查 WINE_VERSION / WINE_FLAVOR。"
-        url="$found"
-        ok "GitHub API 確認檔案存在：$asset"
-    else
-        warn "無法查詢 GitHub API（可能被限流），改用推算的網址：$url"
-    fi
+    local url="https://github.com/${WINE_REPO}/releases/download/${WINE_VERSION}/$asset"
+    local expected="${WINE_SHA256[$want]:-}" actual
+    [[ -n "$expected" ]] || die "沒有 Wine $want 的 SHA256，請檢查 WINE_VERSION / LINE_WINE_FLAVOR。"
 
     mkdir -p "$CACHE_DIR"
     local tarball="$CACHE_DIR/$asset"
@@ -459,23 +459,12 @@ install_wine() {
         info "使用快取：$tarball"
     fi
 
-    # 驗證 SHA256（Kron4ek 每個 release 都附 sha256sums.txt）
-    local sums expected actual
-    if sums="$(fetch_text "$base/sha256sums.txt" 2>/dev/null)"; then
-        expected="$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1 }' <<<"$sums" | head -n1)"
-        if [[ -n "$expected" ]]; then
-            actual="$(sha256sum "$tarball" | cut -d' ' -f1)"
-            if [[ "$actual" != "$expected" ]]; then
-                rm -f "$tarball"
-                die "SHA256 不符（預期 $expected，實際 $actual），已刪除下載檔，請重新執行。"
-            fi
-            ok "SHA256 驗證通過"
-        else
-            warn "sha256sums.txt 裡找不到 $asset，略過驗證"
-        fi
-    else
-        warn "無法取得 sha256sums.txt，略過驗證"
+    actual="$(sha256sum "$tarball" | cut -d' ' -f1)"
+    if [[ "$actual" != "$expected" ]]; then
+        rm -f "$tarball"
+        die "SHA256 不符（預期 $expected，實際 $actual），已刪除下載檔，請重新執行。"
     fi
+    ok "SHA256 驗證通過"
 
     local tmp="$INSTALL_DIR/.wine.extracting"
     rm -rf "$tmp"
@@ -483,6 +472,7 @@ install_wine() {
     info "解壓縮中…"
     tar -xJf "$tarball" -C "$tmp" --strip-components=1 || { rm -rf "$tmp"; die "解壓縮 $tarball 失敗（檔案可能損毀，刪掉它再重試）"; }
     [[ -x "$tmp/bin/wine" ]] || { rm -rf "$tmp"; die "壓縮檔裡沒有 bin/wine，格式和預期不同。"; }
+    trim_wine "$tmp"
     printf '%s\n' "$want" >"$tmp/.line-wine-version"
     mv "$tmp" "$WINE_DIR"
     ok "Wine 已安裝到 $WINE_DIR（$("$WINE_DIR/bin/wine" --version)）"
@@ -796,6 +786,16 @@ write_launcher() {
         warn "找不到 $shadow_src，略過陰影修正工具。"
     fi
 
+    # 彩色 emoji 字型閃退修正（line.sh 啟動時會用它產生空白字型）
+    local font_src="$SCRIPT_DIR/font-placeholder.py"
+    if [[ -f "$font_src" ]]; then
+        if write_if_changed "$INSTALL_DIR/font-placeholder.py" 755 <"$font_src"; then
+            ok "已安裝 $INSTALL_DIR/font-placeholder.py"
+        fi
+    else
+        warn "找不到 $font_src，系統有彩色 emoji 字型時 LINE 可能會隨機閃退。"
+    fi
+
     # 「Open folder」改用系統檔案管理員的小腳本（line.sh 啟動時會放進 LINE 的資料夾）
     local shim_src="$SCRIPT_DIR/explorer-shim.sh"
     if [[ -f "$shim_src" ]]; then
@@ -931,6 +931,7 @@ desktop_entry() {
     if [[ -f "$OLD_DESKTOP_FILE" ]] && grep -qF "$INSTALL_DIR/" "$OLD_DESKTOP_FILE"; then
         rm -f "$OLD_DESKTOP_FILE"
     fi
+    rm -rf "${INSTALL_DIR:?}"/wine.old-*             # prefix 已升級，舊版 Wine 不能再用
     rm -f "$CACHE_DIR"/*.exe "$CACHE_DIR"/*.tar.xz   # 安裝完成，下載檔不再需要
 }
 
