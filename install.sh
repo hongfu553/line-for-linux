@@ -104,12 +104,28 @@ fi
 UI=quiet
 LOG_FILE="$INSTALL_DIR/install.log"
 
+# 更新 zenity 的進度。視窗自己崩潰時照樣裝完，只有使用者按「取消」才停止。
+ZENITY_PID=""
+CANCELLED=0
+gui_progress() {
+    local rc=0
+    printf '%s\n' "$@" 2>/dev/null >&3 && return 0
+    wait "$ZENITY_PID" 2>/dev/null || rc=$?
+    exec 3>/dev/null
+    if (( rc == 1 )); then
+        CANCELLED=1
+        warn "使用者按了取消，停止安裝（重新執行會從中斷的地方繼續）"
+        exit 1
+    fi
+    warn "進度視窗意外關閉（結束碼 $rc），繼續安裝"
+}
+
 step() {
     CURRENT_STEP="$1/$TOTAL_STEPS $2"
     printf '\n%s==> [%s/%s] %s%s\n' "$C_BLUE" "$1" "$TOTAL_STEPS" "$2" "$C_OFF"
     case "$UI" in
         quiet) printf '[%2d/%d] %s\n' "$1" "$TOTAL_STEPS" "$(step_name "$1")" >&3 ;;
-        gui)   printf '%d\n# %s\n' "$(( ($1 - 1) * 100 / TOTAL_STEPS + 1 ))" "$(step_name "$1")" >&3 ;;
+        gui)   gui_progress "$(( ($1 - 1) * 100 / TOTAL_STEPS + 1 ))" "# $(step_name "$1")" ;;
     esac
 }
 info() { printf '    %s\n' "$*"; }
@@ -131,7 +147,9 @@ start_ui() {
     [[ "$UI" != verbose ]] || return 0
     C_BLUE=""; C_GREEN=""; C_YELLOW=""; C_RED=""; C_OFF=""
     if [[ "$UI" == gui ]]; then
+        trap : PIPE   # 視窗關閉後寫入會收到 SIGPIPE，不要因此無聲結束（子行程不受影響）
         exec 3> >(exec zenity --progress --title="LINE" --text="$(L "準備中…" "Preparing…" "準備中…")" --width=420 --auto-close 2>/dev/null)
+        ZENITY_PID=$!
     else
         exec 3>&1 4>&2
     fi
@@ -141,7 +159,7 @@ start_ui() {
 
 finish_ui() {
     local rc=$?
-    (( rc != 0 )) || return 0
+    (( rc != 0 && ! CANCELLED )) || return 0
     if [[ "$UI" == gui ]]; then
         exec 3>&-
         zenity --error --title="$(L "LINE 安裝失敗" "LINE installation failed" "LINE のインストールに失敗しました")" --width=560 --no-markup \
@@ -312,11 +330,9 @@ choose_flavor() {
     fi
 }
 
-check_deps() {
-    step 1 "檢查相依套件"
-    [[ "$(uname -m)" == x86_64 ]] || die "只支援 x86_64（amd64）電腦，這台是 $(uname -m)。"
-    choose_flavor
-    local -a missing=() apt=() dnf=() pac=()
+# 找出缺少的相依套件，結果放在 missing（名稱）與 apt / dnf / pac（各發行版的套件名）。doctor.sh 也會用。
+collect_missing() {
+    missing=(); apt=(); dnf=(); pac=()
     local need32=1
     [[ "$WINE_FLAVOR" == *wow64* ]] && need32=0
 
@@ -344,6 +360,13 @@ check_deps() {
         have_lib32 libX11.so.6     || add_missing "32 位元 libX11" "libx11-6:i386" "libX11.i686" "lib32-libx11"
         have_lib32 libfreetype.so.6 || add_missing "32 位元 freetype" "libfreetype6:i386" "freetype.i686" "lib32-freetype2"
     fi
+}
+
+check_deps() {
+    step 1 "檢查相依套件"
+    [[ "$(uname -m)" == x86_64 ]] || die "只支援 x86_64（amd64）電腦，這台是 $(uname -m)。"
+    choose_flavor
+    collect_missing
 
     if (( ${#missing[@]} )); then
         warn "缺少以下套件：${missing[*]}"
@@ -377,6 +400,14 @@ EOF
     check_session
 }
 
+# 分數縮放：monitors.xml 裡有非整數的 <scale>（doctor.sh 也會用）
+has_fractional_scale() {
+    local mon="${XDG_CONFIG_HOME:-$HOME/.config}/monitors.xml" scales
+    [[ -f "$mon" ]] || return 1
+    scales="$(grep -oE '<scale>[0-9.]+</scale>' "$mon" || true)"
+    [[ -n "$scales" ]] && grep -qvE '<scale>[0-9]+(\.0+)?</scale>' <<<"$scales"
+}
+
 # Wayland 工作階段的額外檢查（只提示，不中斷）
 check_session() {
     if [[ "${XDG_SESSION_TYPE:-}" != "wayland" ]]; then
@@ -386,12 +417,11 @@ check_session() {
     info "偵測到 Wayland 工作階段，LINE 會透過 XWayland 執行"
     [[ -n "${DISPLAY:-}" ]] || warn "DISPLAY 沒有設定，XWayland 似乎沒有在執行；Wine 需要 XWayland。"
 
-    # 分數縮放：monitors.xml 裡有非整數的 <scale>
-    local mon="${XDG_CONFIG_HOME:-$HOME/.config}/monitors.xml" features=""
+    local features=""
     if command -v gsettings >/dev/null 2>&1; then
         features="$(gsettings get org.gnome.mutter experimental-features 2>/dev/null || true)"
     fi
-    if [[ -f "$mon" ]] && grep -qvE '<scale>[0-9]+(\.0+)?</scale>' <<<"$(grep -oE '<scale>[0-9.]+</scale>' "$mon" || true)"; then
+    if has_fractional_scale; then
         if [[ "$features" == *xwayland-native-scaling* ]]; then
             ok "已開啟分數縮放，且已啟用 xwayland-native-scaling"
         else
@@ -474,6 +504,7 @@ install_wine() {
     [[ -x "$tmp/bin/wine" ]] || { rm -rf "$tmp"; die "壓縮檔裡沒有 bin/wine，格式和預期不同。"; }
     trim_wine "$tmp"
     printf '%s\n' "$want" >"$tmp/.line-wine-version"
+    printf '%s\n' "$actual" >"$tmp/.line-wine-sha256"   # line-for-linux doctor 會拿來比對
     mv "$tmp" "$WINE_DIR"
     ok "Wine 已安裝到 $WINE_DIR（$("$WINE_DIR/bin/wine" --version)）"
 }
@@ -874,6 +905,9 @@ write_desktop() {
     wmclass="$(current_wmclass)"
     if [[ -s "$ICON" ]]; then icon_line="Icon=$ICON"; else icon_line="Icon=wine"; fi
     mkdir -p "$APPS_DIR"
+    # 套件移除後指令不見了，TryExec 讓桌面環境自動隱藏這個項目；沒有裝套件時則看啟動腳本在不在
+    local try_exec="${LINE_WINE_EXEC:-$LAUNCHER}"
+    try_exec="${try_exec% run}"
     if write_if_changed "$DESKTOP_FILE" 644 <<EOF
 [Desktop Entry]
 Type=Application
@@ -886,6 +920,7 @@ Comment[zh_TW]=透過 Wine 執行的 Windows 版 LINE
 GenericName[ja]=メッセンジャー
 Comment[ja]=Wine で動作する Windows 版 LINE
 Exec=${LINE_WINE_EXEC:-"$LAUNCHER"}
+TryExec=$try_exec
 X-LineWine-Dir=$INSTALL_DIR/
 $icon_line
 Terminal=false
@@ -1001,7 +1036,7 @@ main() {
     desktop_entry
 
     case "$UI" in
-        gui)     printf '100\n' >&3 ;;
+        gui)     printf '100\n' 2>/dev/null >&3 || true ;;
         quiet)   printf '%s\n' "$(L "完成！從應用程式選單點「LINE」即可啟動。" "Done! Open LINE from the application menu." "完了しました。アプリ一覧から LINE を開いてください。")" >&3 ;;
         verbose) printf '\n%s完成！%s從應用程式選單點「LINE」即可啟動，或執行：\n    %s\n' "$C_GREEN" "$C_OFF" "$LAUNCHER" ;;
     esac

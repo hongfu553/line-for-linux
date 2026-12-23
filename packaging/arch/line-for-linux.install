@@ -1,3 +1,12 @@
-pre_remove() {
-    /usr/share/line-wine/cleanup-users.sh || true
+# 不刪除任何使用者資料，只說明資料在哪裡（升級時不會執行）
+post_remove() {
+    cat <<'EOF'
+
+line-for-linux 已移除。LINE 和聊天資料沒有刪除，仍在各使用者的 ~/.local/share/line-wine/。
+要完全刪除：在移除套件之前執行 line-for-linux uninstall，或現在自行刪除那個資料夾。
+
+line-for-linux has been removed. LINE and its chat data were kept in each user's ~/.local/share/line-wine/.
+To delete everything, run "line-for-linux uninstall" before removing the package, or delete that folder yourself now.
+
+EOF
 }

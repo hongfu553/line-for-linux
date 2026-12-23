@@ -17,7 +17,7 @@ MANDIR    = $(PREFIX)/share/man/man1
 DOCDIR    = $(PREFIX)/share/doc/$(PKG)
 
 SCRIPTS   = install.sh line.sh sign-dlls.sh uninstall.sh backup.sh build-wine-portal.sh \
-            explorer-shim.sh hide-shadow.py font-placeholder.py cleanup-users.sh
+            explorer-shim.sh hide-shadow.py font-placeholder.py doctor.sh
 DIST_FILES = $(SCRIPTS) $(PKG) VERSION Makefile README.md README.zh-TW.md README.ja.md tests LICENSE .gitignore packaging
 DEB_ROOT   = build/deb/$(PKG)_$(VERSION)_all
 DEB        = dist/$(PKG)_$(VERSION)_all.deb
@@ -64,7 +64,7 @@ deb:
 	chmod 644 $(DEB_ROOT)/usr/share/doc/$(PKG)/changelog.gz
 	sed -e 's|@VERSION@|$(VERSION)|g' \
 	    -e "s|@SIZE@|$$(du -sk $(DEB_ROOT)/usr | cut -f1)|g" packaging/deb/control > $(DEB_ROOT)/DEBIAN/control
-	install -m 755 packaging/deb/prerm $(DEB_ROOT)/DEBIAN/prerm
+	install -m 755 packaging/deb/postrm $(DEB_ROOT)/DEBIAN/postrm
 	find $(DEB_ROOT) -type d -exec chmod 755 {} +
 	cd $(DEB_ROOT) && find usr -type f -print0 | sort -z | xargs -0 md5sum > DEBIAN/md5sums
 	dpkg-deb --root-owner-group --build $(DEB_ROOT) $(DEB)
@@ -83,7 +83,7 @@ arch-pkgbuild:
 
 check:
 	@if command -v shellcheck >/dev/null 2>&1; then \
-	    shellcheck -S warning install.sh line.sh sign-dlls.sh uninstall.sh backup.sh build-wine-portal.sh explorer-shim.sh cleanup-users.sh tests/*.sh $(PKG) \
+	    shellcheck -S warning install.sh line.sh sign-dlls.sh uninstall.sh backup.sh build-wine-portal.sh explorer-shim.sh doctor.sh packaging/deb/postrm tests/*.sh $(PKG) \
 	    && echo "shellcheck OK"; \
 	else echo "沒有 shellcheck，略過"; fi
 	python3 -m py_compile hide-shadow.py font-placeholder.py && echo "python OK"; rm -rf __pycache__

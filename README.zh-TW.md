@@ -35,7 +35,8 @@ GNOME 需要啟用 AppIndicator 擴充才看得到系統匣圖示（Ubuntu 已�
 | `line-for-linux install --accept-terms` | 安裝，全程不詢問 |
 | `line-for-linux install --lang zh_TW.UTF-8` | 全新安裝時指定語言（預設跟隨系統語言）；之後請在 LINE 的設定裡更改 |
 | `line-for-linux backup [資料夾]` | 備份 LINE 的資料（請先完全結束 LINE） |
-| `line-for-linux uninstall` | 移除目前使用者的 LINE |
+| `line-for-linux doctor` | 檢查安裝狀態並建議修正方式，不修改任何東西；加上 `--issue` 只輸出可貼到 GitHub issue 的摘要 |
+| `line-for-linux uninstall` | 移除目前使用者的 LINE，刪除聊天資料前會再確認 |
 | `line-for-linux help` | 顯示所有指令 |
 
 `line-wine` 是同一個指令的別名。
@@ -46,7 +47,17 @@ GNOME 需要啟用 AppIndicator 擴充才看得到系統匣圖示（Ubuntu 已�
 
 ### 移除
 
-> ⚠️ 移除套件（`apt remove`、`dnf remove` 等）會**直接刪除這台電腦所有使用者的 LINE 和本機聊天資料，不會再詢問**。想保留的話請先執行 `line-for-linux backup`。`~/.local/share/line-wine-backups/` 裡的備份不會被刪除。
+移除套件（`apt remove`、`dnf remove`、`pacman -R` 等）**不會刪除你的資料**。LINE、登入狀態和聊天紀錄都留在 `~/.local/share/line-wine/`，重新安裝套件就能繼續使用。
+
+要完全刪除，請在移除套件**之前**執行：
+
+```bash
+line-for-linux uninstall
+```
+
+這是唯一會刪除聊天資料的指令，只影響目前的使用者，而且刪除前會再確認。`~/.local/share/line-wine-backups/` 裡的備份會保留。如果套件已經移除，請自行刪除 `~/.local/share/line-wine/`。
+
+> **1.2.0 的行為變更**：1.1.1 以前的版本在移除套件時，會刪除所有使用者的 LINE 和聊天資料。如果你還在用舊版，請先更新到 1.2.0 再移除。
 
 ## 已知限制
 
@@ -60,6 +71,7 @@ GNOME 需要啟用 AppIndicator 擴充才看得到系統匣圖示（Ubuntu 已�
 
 | 狀況 | 處理方式 |
 |---|---|
+| **任何問題** | 先執行 `line-for-linux doctor` |
 | 安裝失敗 | 看 `~/.local/share/line-wine/install.log`，再執行一次 `line-for-linux install`，已完成的步驟會跳過 |
 | 中文顯示成方塊 | 安裝 Noto Sans CJK 字型，再執行 `line-for-linux install` |
 | 出現 `NO_SIGNATURE` 或 `UNTRUSTED_SIGNER` | 結束 LINE，執行 `line-for-linux sign --force` |

@@ -1,3 +1,16 @@
+line-for-linux (1.2.0) unstable; urgency=medium
+
+  * Behaviour change: removing or purging the package no longer deletes LINE
+    and its chat data from users' home directories. They stay in
+    ~/.local/share/line-wine/ until "line-for-linux uninstall" is run.
+  * Menu entries left in home directories are hidden once the package is gone.
+  * Finish installing when the progress window crashes, instead of stopping
+    without a message and not starting LINE.
+  * New command "line-for-linux doctor": read-only checks with suggested fixes
+    and a summary for bug reports (--issue).
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Wed, 23 Dec 2026 12:00:00 +0800
+
 line-for-linux (1.1.1) unstable; urgency=medium
 
   * Fix LINE closing at random when a bitmap-only colour emoji font such as

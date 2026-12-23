@@ -35,7 +35,8 @@ GNOME でトレイアイコンを表示するには AppIndicator 拡張機能を
 | `line-for-linux install --accept-terms` | 確認なしでインストール |
 | `line-for-linux install --lang ja_JP.UTF-8` | 新規インストール時の表示言語を指定（既定はシステムの言語）。以降は LINE の設定で変更 |
 | `line-for-linux backup [フォルダ]` | LINE のデータをバックアップ（先に LINE を終了してください） |
-| `line-for-linux uninstall` | 現在のユーザーの LINE を削除 |
+| `line-for-linux doctor` | 状態を診断して対処法を表示（何も変更しません）。`--issue` で GitHub issue 用の要約だけを出力 |
+| `line-for-linux uninstall` | 現在のユーザーの LINE を削除（トークの削除前に確認） |
 | `line-for-linux help` | すべてのコマンドを表示 |
 
 `line-wine` は同じコマンドの別名です。
@@ -46,7 +47,17 @@ GNOME でトレイアイコンを表示するには AppIndicator 拡張機能を
 
 ### アンインストール
 
-> ⚠️ パッケージを削除すると（`apt remove`、`dnf remove` など）、**このコンピューターの全ユーザーの LINE と端末内のトークデータが確認なしで削除されます**。残したい場合は、先に `line-for-linux backup` を実行してください。`~/.local/share/line-wine-backups/` のバックアップは削除されません。
+パッケージを削除しても（`apt remove`、`dnf remove`、`pacman -R` など）、**データは削除されません**。LINE、ログイン状態、トークは `~/.local/share/line-wine/` に残り、パッケージを入れ直せばそのまま使えます。
+
+すべて削除するには、パッケージを削除する**前に**次を実行してください。
+
+```bash
+line-for-linux uninstall
+```
+
+トークデータを削除するコマンドはこれだけです。対象は現在のユーザーのみで、削除前に確認があります。`~/.local/share/line-wine-backups/` のバックアップは残ります。すでにパッケージを削除した場合は、`~/.local/share/line-wine/` を手動で削除してください。
+
+> **1.2.0 での動作変更**：1.1.1 までは、パッケージを削除すると全ユーザーの LINE とトークも削除されました。古いバージョンをお使いの場合は、1.2.0 に更新してから削除してください。
 
 ## 既知の制限
 
@@ -60,6 +71,7 @@ GNOME でトレイアイコンを表示するには AppIndicator 拡張機能を
 
 | 症状 | 対処 |
 |---|---|
+| **すべての問題** | まず `line-for-linux doctor` を実行 |
 | インストールに失敗する | `~/.local/share/line-wine/install.log`（詳細は中国語）を確認し、`line-for-linux install` を再実行（完了済みの手順は省略されます） |
 | 日本語が四角で表示される | Noto Sans CJK をインストールしてから `line-for-linux install` を実行 |
 | `NO_SIGNATURE` や `UNTRUSTED_SIGNER` と表示される | LINE を終了し、`line-for-linux sign --force` を実行 |

@@ -1,4 +1,4 @@
-.TH LINE-FOR-LINUX 1 "2026-12-21" "line-for-linux" "User Commands"
+.TH LINE-FOR-LINUX 1 "2026-12-23" "line-for-linux" "User Commands"
 .SH NAME
 line-for-linux \- run the Windows version of LINE on Linux with a bundled Wine
 .SH SYNOPSIS
@@ -23,7 +23,13 @@ Start LINE (default). Performs the setup on first use or after a package update.
 Install or update. Safe to repeat. Use \fB\-\-accept\-terms\fR to skip the consent question, \fB\-\-lang\fR \fILOCALE\fR to choose the language of LINE, \fB\-\-installer\fR \fIFILE\fR to use an already downloaded LINE installer.
 .TP
 .B uninstall
-Remove LINE and the bundled Wine; asks before deleting the Wine prefix.
+Remove LINE and the bundled Wine; asks before deleting the Wine prefix, which holds the chat data.
+Removing the package never deletes this data.
+.TP
+.B doctor [\-\-issue]
+Check the installation (Wine, DLL signatures, fonts, input method, desktop integration, dependencies, recent errors) and suggest fixes.
+It is read-only, works offline and needs no root access; the exit status is 0 even when problems are found.
+With \fB\-\-issue\fR, print only a Markdown summary for a GitHub issue, without the user name or home directory.
 .TP
 .B backup [DIR]
 Archive the Wine prefix as a timestamped tar.zst.

@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+# 不刪除任何使用者資料（purge 也一樣），只在移除時說明資料在哪裡
+if [ "$1" = remove ]; then
+    cat <<'EOF'
+
+line-for-linux 已移除。LINE 和聊天資料沒有刪除，仍在各使用者的 ~/.local/share/line-wine/。
+要完全刪除：在移除套件之前執行 line-for-linux uninstall，或現在自行刪除那個資料夾。
+
+line-for-linux has been removed. LINE and its chat data were kept in each user's ~/.local/share/line-wine/.
+To delete everything, run "line-for-linux uninstall" before removing the package, or delete that folder yourself now.
+
+EOF
+fi
+exit 0

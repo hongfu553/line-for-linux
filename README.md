@@ -35,7 +35,8 @@ On GNOME, enable the AppIndicator extension to see the tray icon (Ubuntu already
 | `line-for-linux install --accept-terms` | Install without any question |
 | `line-for-linux install --lang ja_JP.UTF-8` | Choose another language for a new installation (default: your system language). Later, change it in LINE's settings |
 | `line-for-linux backup [DIR]` | Back up LINE's data (quit LINE first) |
-| `line-for-linux uninstall` | Remove LINE for the current user |
+| `line-for-linux doctor` | Check the installation and suggest fixes; changes nothing. `--issue` prints a summary for a GitHub issue |
+| `line-for-linux uninstall` | Remove LINE for the current user; asks before deleting chats |
 | `line-for-linux help` | Show all commands |
 
 `line-wine` is an alias of the same command.
@@ -46,7 +47,17 @@ Install the newer package, quit LINE completely and start it again. Your login a
 
 ### Uninstalling
 
-> ⚠️ Removing the package (`apt remove`, `dnf remove`, …) also **deletes LINE and its local chat data for every user on the computer, without asking**. Run `line-for-linux backup` first if you want to keep it. Backups in `~/.local/share/line-wine-backups/` are never deleted.
+Removing the package (`apt remove`, `dnf remove`, `pacman -R`, …) **never deletes your data**. LINE, your login and your chats stay in `~/.local/share/line-wine/`, and work again after you reinstall the package.
+
+To delete everything, run this **before** you remove the package:
+
+```bash
+line-for-linux uninstall
+```
+
+This is the only command that deletes chat data, only for the current user, and it asks first. Backups in `~/.local/share/line-wine-backups/` are kept. If the package is already gone, delete `~/.local/share/line-wine/` yourself.
+
+> **Changed in 1.2.0:** up to 1.1.1, removing the package deleted LINE and its chats for every user. If you still have an older version, update to 1.2.0 before you remove it.
 
 ## Known limitations
 
@@ -60,6 +71,7 @@ Install the newer package, quit LINE completely and start it again. Your login a
 
 | Problem | Try this |
 |---|---|
+| **Anything** | Run `line-for-linux doctor` first |
 | Installation failed | See `~/.local/share/line-wine/install.log` (details are in Chinese), then run `line-for-linux install` again; finished steps are skipped |
 | Chinese or Japanese shows as boxes | Install Noto Sans CJK, then `line-for-linux install` |
 | `NO_SIGNATURE` or `UNTRUSTED_SIGNER` | Quit LINE and run `line-for-linux sign --force` |

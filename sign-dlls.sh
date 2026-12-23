@@ -29,6 +29,7 @@
 # 用法：
 #   sign-dlls.sh           # 簽署（已簽好的跳過）
 #   sign-dlls.sh --check   # 只做快速檢查：gdiplus.dll 已簽 → 結束碼 0，否則 1
+#   sign-dlls.sh --check system32/crypt32.dll …   # 檢查指定的 DLL（相對於 windows 資料夾）
 #   sign-dlls.sh --force   # 全部重簽
 set -euo pipefail
 
@@ -56,9 +57,11 @@ die()  { printf '%s✗ sign-dlls: %s%s\n' "$C_RED" "$*" "$C_OFF" >&2; exit 1; }
 MODE=sign
 case "${1:-}" in
     "") ;;
-    --check) MODE=check ;;
+    --check)
+        MODE=check; shift
+        if (( $# )); then CHECK_FILES=("${@/#/$WIN_DIR/}"); fi ;;
     --force) MODE=force ;;
-    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '4,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "不認得的參數：$1" ;;
 esac
 

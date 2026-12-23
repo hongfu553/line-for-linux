@@ -6,7 +6,7 @@
 # 用法：
 #   ./uninstall.sh            # 互動式，刪除 prefix 前會再確認
 #   ./uninstall.sh --keep-prefix   # 保留 prefix（聊天紀錄、登入狀態）
-#   ./uninstall.sh --purge         # 不詢問，結束 LINE 並全部刪除（apt remove 時使用）
+#   ./uninstall.sh --purge         # 不詢問，結束 LINE 並全部刪除（套件移除時不會執行）
 set -euo pipefail
 
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"

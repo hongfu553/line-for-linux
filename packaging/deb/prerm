@@ -1,7 +1,0 @@
-#!/bin/sh
-set -e
-# 只在真正移除時清除使用者資料；升級（upgrade）時不動
-if [ "$1" = remove ] && [ -z "${DPKG_ROOT:-}" ]; then
-    /usr/share/line-wine/cleanup-users.sh || true
-fi
-exit 0
