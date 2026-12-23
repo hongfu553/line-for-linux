@@ -18,7 +18,9 @@ DOCDIR    = $(PREFIX)/share/doc/$(PKG)
 
 SCRIPTS   = install.sh line.sh sign-dlls.sh uninstall.sh backup.sh build-wine-portal.sh \
             explorer-shim.sh hide-shadow.py font-placeholder.py doctor.sh
-DIST_FILES = $(SCRIPTS) $(PKG) VERSION Makefile README.md README.zh-TW.md README.ja.md tests LICENSE .gitignore packaging
+# 聊天圖片修正：附上編好的 DLL 和它的原始碼（重新編譯：psapi/build.sh）
+PSAPI     = psapi/psapi.dll psapi/psapi.c psapi/psapi.def
+DIST_FILES = $(SCRIPTS) psapi $(PKG) VERSION Makefile README.md README.zh-TW.md README.ja.md docs tests LICENSE .gitignore packaging
 DEB_ROOT   = build/deb/$(PKG)_$(VERSION)_all
 DEB        = dist/$(PKG)_$(VERSION)_all.deb
 
@@ -36,6 +38,8 @@ install:
 	ln -sfn $(PKG) $(DESTDIR)$(BINDIR)/line-wine
 	install -m 755 $(SCRIPTS) $(DESTDIR)$(LIBDIR)/
 	install -m 644 VERSION $(DESTDIR)$(LIBDIR)/VERSION
+	install -d $(DESTDIR)$(LIBDIR)/psapi
+	install -m 644 $(PSAPI) $(DESTDIR)$(LIBDIR)/psapi/
 	install -m 644 packaging/line-wine.desktop $(DESTDIR)$(APPDIR)/line-wine.desktop
 	gzip -9n -c packaging/$(PKG).1 > $(DESTDIR)$(MANDIR)/$(PKG).1.gz
 	chmod 644 $(DESTDIR)$(MANDIR)/$(PKG).1.gz
@@ -83,10 +87,10 @@ arch-pkgbuild:
 
 check:
 	@if command -v shellcheck >/dev/null 2>&1; then \
-	    shellcheck -S warning install.sh line.sh sign-dlls.sh uninstall.sh backup.sh build-wine-portal.sh explorer-shim.sh doctor.sh packaging/deb/postrm tests/*.sh $(PKG) \
+	    shellcheck -S warning install.sh line.sh sign-dlls.sh uninstall.sh backup.sh build-wine-portal.sh explorer-shim.sh doctor.sh packaging/deb/postrm psapi/build.sh tests/*.sh $(PKG) \
 	    && echo "shellcheck OK"; \
 	else echo "沒有 shellcheck，略過"; fi
-	python3 -m py_compile hide-shadow.py font-placeholder.py && echo "python OK"; rm -rf __pycache__
+	python3 -m py_compile hide-shadow.py font-placeholder.py docs/activity.py && echo "python OK"; rm -rf __pycache__ docs/__pycache__
 	desktop-file-validate packaging/line-wine.desktop && echo "desktop OK"
 
 clean:

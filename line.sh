@@ -24,6 +24,8 @@ export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}winemenubuilder.
 # LINE 的影音播放器需要 std::cyl_bessel_i，Wine 內建的 msvcp140_2 沒有實作，會一啟動就中止；
 # 改用 LINE 自己附的微軟版本（其他 DLL 不動）
 export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;msvcp140_2=n,b"
+# 聊天圖片：使用 sign-dlls.sh 放進 prefix 的 psapi.dll，否則 LINE 26.7 會拒絕自己的圖片檢視器（見 psapi/psapi.c）
+export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;psapi=n,b"
 
 # 強制走 XWayland：Wine 的 Wayland driver 目前會讓視窗無法調整大小
 unset WAYLAND_DISPLAY
@@ -121,7 +123,7 @@ find "$WINEPREFIX"/drive_c/users/*/AppData/Local/Temp -maxdepth 1 -type f -name 
 # ---------------------------------------------------------------------------
 # DLL 簽章：LINE 會拒絕沒有簽章的系統 DLL（NO_SIGNATURE）。
 # Wine 換版本時 prefix 會被更新（wineboot -u），system32/syswow64 的 DLL 會被換回未簽的版本，
-# 所以：版本變了 → 先讓 Wine 更新 prefix，再重簽；版本沒變 → 快速檢查 gdiplus.dll。
+# 所以：版本變了 → 先讓 Wine 更新 prefix，再重簽；版本沒變 → 快速檢查 gdiplus.dll 與 psapi.dll。
 # ---------------------------------------------------------------------------
 SIGN="$INSTALL_DIR/sign-dlls.sh"
 VERSION_FILE="$WINEPREFIX/.line-wine-wine-version"

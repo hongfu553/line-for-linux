@@ -28,7 +28,7 @@
 #
 # 用法：
 #   sign-dlls.sh           # 簽署（已簽好的跳過）
-#   sign-dlls.sh --check   # 只做快速檢查：gdiplus.dll 已簽 → 結束碼 0，否則 1
+#   sign-dlls.sh --check   # 只做快速檢查：gdiplus.dll 與 psapi.dll 已簽 → 結束碼 0，否則 1
 #   sign-dlls.sh --check system32/crypt32.dll …   # 檢查指定的 DLL（相對於 windows 資料夾）
 #   sign-dlls.sh --force   # 全部重簽
 set -euo pipefail
@@ -42,7 +42,11 @@ CERT="$CERT_DIR/codesign.crt"
 KEY="$CERT_DIR/codesign.key"
 CONF="$CERT_DIR/codesign.conf"
 # 啟動前快速檢查用的檔案（LINE 最早報錯的那一個）
-CHECK_FILES=("$WIN_DIR/syswow64/gdiplus.dll" "$WIN_DIR/system32/gdiplus.dll")
+CHECK_FILES=("$WIN_DIR/syswow64/gdiplus.dll" "$WIN_DIR/system32/gdiplus.dll" "$WIN_DIR/system32/psapi.dll")
+# 聊天圖片修正：用我們的 psapi.dll 取代 Wine 的（原理見 psapi/psapi.c）。install.sh 會把它放在這裡
+FIX_SRC="$INSTALL_DIR/psapi.dll"
+FIX_DLL="$WIN_DIR/system32/psapi.dll"
+FIX_HASH="$INSTALL_DIR/.state/psapi.sha256"
 
 if [[ -t 1 ]]; then
     C_GREEN=$'\e[32m'; C_YELLOW=$'\e[33m'; C_RED=$'\e[1;31m'; C_OFF=$'\e[0m'
@@ -127,8 +131,17 @@ apply_signature() {   # 來源 目的
     fi
 }
 
+# prefix 裡的 psapi.dll 是不是目前這一版的修正。簽署會改變檔案內容，所以比對放進去時記下的來源雜湊；
+# Wine 自己的 DLL 在位移 64 有固定的標記，用來分辨它有沒有被 Wine 換回去
+fix_installed() {
+    [[ -f "$FIX_SRC" ]] || return 0
+    [[ -f "$FIX_DLL" && "$(cat "$FIX_HASH" 2>/dev/null)" == "$(sha256sum <"$FIX_SRC")" ]] || return 1
+    [[ "$(dd if="$FIX_DLL" bs=1 skip=64 count=16 2>/dev/null | tr -d '\0')" != 'Wine builtin DLL' ]]
+}
+
 if [[ "$MODE" == check ]]; then
     for f in "${CHECK_FILES[@]}"; do
+        [[ "$f" != "$FIX_DLL" ]] || fix_installed || exit 1
         [[ -f "$f" ]] || continue
         signed_by_us "$f" || exit 1
     done
@@ -177,6 +190,15 @@ EOF
     ok "憑證已建立（效期 10 年，只用在這個 prefix）"
 else
     info "使用既有憑證：$CERT"
+fi
+
+# --- 聊天圖片修正（要在簽署之前放進去）------------------------------------------
+if ! fix_installed; then
+    mkdir -p "$(dirname "$FIX_HASH")"
+    cp -f "$FIX_SRC" "$FIX_DLL.line-wine-new" && chmod 644 "$FIX_DLL.line-wine-new" \
+        && mv -f "$FIX_DLL.line-wine-new" "$FIX_DLL" || die "無法寫入 $FIX_DLL"
+    sha256sum <"$FIX_SRC" >"$FIX_HASH"
+    ok "已放入聊天圖片修正（psapi.dll）"
 fi
 
 # --- 簽署 ---------------------------------------------------------------------
@@ -266,4 +288,4 @@ for f in "${CHECK_FILES[@]}"; do
     [[ -f "$f" ]] || continue
     signed_by_us "$f" || die "簽完後 ${f#"$WIN_DIR"/} 仍然沒有有效簽章。"
 done
-ok "gdiplus.dll（system32 / syswow64）簽章驗證通過"
+ok "gdiplus.dll（system32 / syswow64）與 psapi.dll 簽章驗證通過"

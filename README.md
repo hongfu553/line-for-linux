@@ -1,14 +1,28 @@
+<div align="center">
+
 # line-for-linux
 
-**English** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
+**Run the Windows version of LINE on Linux like a native app**
 
-Run the Windows version of **LINE** on Linux like a native app. One package, one consent question, and LINE shows up in your application menu.
+  <img src="https://img.shields.io/badge/Platform-Linux%20x86__64-06C755?style=flat-square&logo=linux&logoColor=white" alt="Linux x86_64">
+  <img src="https://img.shields.io/badge/Wine-11.23-8B1A1A?style=flat-square&logo=wine&logoColor=white" alt="Wine 11.23">
+  <img src="https://img.shields.io/badge/Packages-deb%20%7C%20rpm%20%7C%20Arch-4493F8?style=flat-square" alt="deb, rpm, Arch">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-A371F7?style=flat-square" alt="GPL-3.0-or-later"></a>
 
-- **No setup work**: downloads a pinned Wine and the official LINE installer, then installs silently in 1–3 minutes
-- **Self-contained**: everything lives in your home directory; your system Wine and Bottles are not touched
-- **Feels native**: LINE icon in the menu and dock, tray icon, Chinese/Japanese fonts, fcitx5 / ibus input
-- **Fixes for LINE under Wine**: signature check errors, leftover window shadows, "Open folder" opening your real file manager
+**English** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
+[Download](https://github.com/hongfu553/line-for-linux/releases/latest) · [Install](#install) · [Troubleshooting](#troubleshooting) · [Release notes](https://github.com/hongfu553/line-for-linux/releases)
+
+</div>
+
+✅ **One package, one question** — Wine and LINE are downloaded and installed silently in 1–3 minutes  
+✅ **Self-contained** — everything lives in your home directory; your system Wine and Bottles are not touched  
+✅ **Feels native** — menu and dock icon, tray icon, Chinese/Japanese fonts, fcitx5 / ibus input  
+✅ **LINE problems under Wine fixed** — signature errors, chat photos that do not open, leftover window shadows  
+✅ **Your file manager** — "Open folder" opens the real one, not Wine's  
+✅ **Built-in check-up** — `line-for-linux doctor` finds problems and suggests fixes
+
+> [!NOTE]
 > This is an unofficial project, not affiliated with or endorsed by LY Corporation. The packages contain neither LINE nor Wine; both are downloaded from their official sources when you first run it. LINE is subject to its own [terms of use](https://terms.line.me/line_terms?lang=en).
 
 ## Install
@@ -26,6 +40,16 @@ Requires a 64-bit PC (x86_64). Download the file for your distribution from [Rel
 Then open **LINE** from the application menu, or run `line-for-linux`. The first start asks you to accept LINE's terms and installs everything by itself.
 
 On GNOME, enable the AppIndicator extension to see the tray icon (Ubuntu already has it).
+
+## Contents
+
+| Topic | Description |
+|---|---|
+| **[Usage](#usage)** | All commands, updating and uninstalling |
+| **[Known limitations](#known-limitations)** | What does not work yet |
+| **[Troubleshooting](#troubleshooting)** | Common problems and solutions |
+| **[How it works](#how-it-works)** | What the fixes do |
+| **[Development](#development)** | Building and testing the packages |
 
 ## Usage
 
@@ -57,6 +81,7 @@ line-for-linux uninstall
 
 This is the only command that deletes chat data, only for the current user, and it asks first. Backups in `~/.local/share/line-wine-backups/` are kept. If the package is already gone, delete `~/.local/share/line-wine/` yourself.
 
+> [!IMPORTANT]
 > **Changed in 1.2.0:** up to 1.1.1, removing the package deleted LINE and its chats for every user. If you still have an older version, update to 1.2.0 before you remove it.
 
 ## Known limitations
@@ -91,6 +116,7 @@ Everything is in `~/.local/share/line-wine/`: a [Kron4ek Wine build](https://git
 
 - **Signature check**: LINE refuses to start when Windows system DLLs are unsigned, and Wine's are. `sign-dlls.sh` creates a self-signed certificate on your computer and signs the DLLs *inside this prefix only*. LINE looks at the signer's name, so the certificate says "Microsoft Windows"; it is **not** a Microsoft certificate, is never added to any trust store, and its key never leaves your computer. The method comes from [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine).
 - **Window shadows**: LINE draws its shadow with eight thin windows that stay above other apps under XWayland. They are also the resize handles, so `hide-shadow.py` hides them only while LINE is not focused. How it recognises these windows is also based on [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine).
+- **Chat photos**: LINE 26.7 checks that its photo viewer is really its own program, with a query Wine does not support yet ([Wine bug 61040](https://bugs.winehq.org/show_bug.cgi?id=61040)). A small `psapi.dll` in this prefix answers it; its source is in [`psapi/`](psapi/psapi.c).
 - **Open folder**: LINE runs `explorer /select,…`; a small script takes its place and opens your file manager.
 - **GNOME file dialogs** (experimental): `line-for-linux build-portal` compiles Wine with an unmerged patch. It is not tested with LINE.
 
@@ -99,10 +125,21 @@ Everything is in `~/.local/share/line-wine/`: a [Kron4ek Wine build](https://git
 ```bash
 make deb                 # or: make dist rpm-spec arch-pkgbuild
 make check
+psapi/build.sh           # only after changing psapi/psapi.c (uses Docker)
 tests/docker-test.sh     # full install test on every supported distribution
 ```
 
 Pushing a `v*` tag builds all packages on GitHub Actions and publishes a release.
+
+## Project Activity
+
+![Project activity in the last 30 days](docs/activity.svg)
+
+## Support
+
+- 🐛 **Problems**: run `line-for-linux doctor --issue` and paste the result into a [new issue](https://github.com/hongfu553/line-for-linux/issues/new)
+- 💡 **Ideas**: [open an issue](https://github.com/hongfu553/line-for-linux/issues)
+- 🤝 **Contributing**: see [Development](#development); pull requests are welcome
 
 ## License
 

@@ -1,5 +1,20 @@
 Run the Windows version of LINE on Linux like a native app. / 在 Linux 上像原生程式一樣使用 Windows 版 LINE。/ Windows 版 LINE を Linux でネイティブアプリのように。
 
+## 1.2.1
+
+- Fixed: chat photos did not open with LINE 26.7.
+- Fixed: the photo viewer could show a white window or leave its shadow on top of other apps.
+
+**繁體中文**
+
+- 修正：LINE 26.7 點聊天圖片沒有反應。
+- 修正：圖片檢視器可能整片白色，或把視窗陰影殘留在其他程式上。
+
+**日本語**
+
+- 修正：LINE 26.7 でトークの画像が開かない問題。
+- 修正：画像ビューアーが真っ白になる、または影が他のアプリの上に残る問題。
+
 ## 1.2.0
 
 - **Behaviour change:** removing the package no longer deletes anything in users' home directories. LINE and its chats stay in `~/.local/share/line-wine/`; only `line-for-linux uninstall` deletes them. **Update to this version before removing 1.1.1 or older**, which still delete the data.

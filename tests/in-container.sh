@@ -102,6 +102,13 @@ fake_zenity 1; gui_install; gui_rc=$?
 t "按取消會停止安裝" sh_ "[ $gui_rc = 1 ] && grep -q '使用者按了取消' $D/install.log"
 t "取消後可以繼續完成" as_user "timeout 200 line-for-linux install </dev/null"
 t "舊的選單項目啟動時自動更新" grep -qx 'TryExec=line-for-linux' $desktop
+photo_fix() { as_user "cp /out/psapi/test-psapi.exe /tmp/test-psapi-\$\$.exe && WINEPREFIX=$D/prefix WINEDEBUG=-all WINEDLLOVERRIDES='winemenubuilder.exe=d$1' timeout 60 $D/wine/bin/wine /tmp/test-psapi-\$\$.exe; r=\$?; WINEPREFIX=$D/prefix $D/wine/bin/wineserver -w; exit \$r"; }
+t "聊天圖片修正：LINE 能確認檢視器的身分" photo_fix ";psapi=n,b"
+t "沒有修正時同一個測試會失敗" sh_ "! { $(declare -f photo_fix); D=$D; photo_fix ''; }"
+t "啟動腳本會載入修正，檢視器停用 dcomp" sh_ "grep -q 'psapi=n,b' $D/line.sh && [ \$(grep -c '^\"dcomp\"=\"\"' $D/prefix/user.reg) = 2 ]"
+cp $D/wine/lib/wine/x86_64-windows/psapi.dll $D/prefix/drive_c/windows/system32/psapi.dll
+t "修正被 Wine 換掉時 doctor 找得出來" sh_ "as_user 'line-for-linux doctor' | grep '✗ 沒有聊天圖片修正'"
+t "重新簽署會補回修正" sh_ "as_user 'line-for-linux sign' && as_user 'line-for-linux doctor' | grep '✓ 聊天圖片修正'"
 snapshot() { find $D /home/tester/.local/share/applications -printf '%p %s %T@\n' | sort | sha256sum; }
 as_user "timeout 60 line-for-linux doctor" >"/out/$name.doctor.txt" 2>&1; doctor_rc=$?
 before=$(snapshot)

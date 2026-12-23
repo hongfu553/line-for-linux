@@ -629,6 +629,22 @@ setup_folder_open() {
     ok "資料夾改用系統檔案管理員開啟"
 }
 
+# LINE 的圖片檢視器和通話視窗會用 DirectComposition 顯示，Wine 畫不出來，視窗會整片白色。
+# 只對這兩個程式停用 dcomp，它們就會改用一般方式。使用者自己設定過的值不動。
+setup_viewer() {
+    local app changed=0
+    for app in LineMediaPlayer.exe LineCall.exe; do
+        ! awk -v s="[Software\\\\\\\\Wine\\\\\\\\AppDefaults\\\\\\\\$app\\\\\\\\DllOverrides]" '
+            /^\[/ { hit = (index($0, s) == 1) } hit && /^"dcomp"=/ { found = 1 } END { exit !found }' "$PREFIX/user.reg" || continue
+        wine_run "$WINE_DIR/bin/wine" reg add "HKCU\\Software\\Wine\\AppDefaults\\$app\\DllOverrides" /v dcomp /t REG_SZ /d "" /f >/dev/null 2>&1 \
+            || { warn "設定 $app 的顯示方式失敗（圖片可能顯示成白色視窗）"; continue; }
+        changed=1
+    done
+    (( changed )) || return 0
+    wine_run "$WINE_DIR/bin/wineserver" -w || true
+    ok "圖片檢視器與通話視窗改用相容的顯示方式"
+}
+
 # ---------------------------------------------------------------------------
 xdg_dir() {
     # 從 ~/.config/user-dirs.dirs 讀出路徑（不 eval，支援中文名稱）；沒設定就回傳預設值
@@ -697,6 +713,12 @@ sign_dlls() {
     [[ -f "$src" ]] || die "找不到 $src（install.sh 要在專案資料夾裡執行）。"
     if write_if_changed "$SIGNER" 755 <"$src"; then
         ok "已安裝 $SIGNER"
+    fi
+    # 聊天圖片修正；由 sign-dlls.sh 放進 prefix 並簽署
+    local fix_src="$SCRIPT_DIR/psapi/psapi.dll"
+    [[ -f "$fix_src" ]] || die "找不到 $fix_src。"
+    if write_if_changed "$INSTALL_DIR/psapi.dll" 644 <"$fix_src"; then
+        ok "已安裝 $INSTALL_DIR/psapi.dll"
     fi
     rm -f "$STATE_DIR/sign-fix-acknowledged"   # 舊版「請手動執行第三方腳本」的紀錄
     # Wine 版本變了（例如 9.22 → 11.23）：先讓新版 Wine 更新 prefix（會把 system32/syswow64 換成新版 DLL），
@@ -1029,6 +1051,7 @@ main() {
     setup_fonts
     link_user_dirs
     setup_folder_open
+    setup_viewer
     sign_dlls
     install_line
     write_launcher

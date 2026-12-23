@@ -191,6 +191,14 @@ doc_signatures() {
             esac
         done
     done
+    if (( found )); then
+        # 聊天圖片修正：LINE 26.7 需要它才能打開圖片
+        if [[ -f "$INSTALL_DIR/psapi.dll" ]] && LINE_WINE_HOME="$INSTALL_DIR" bash "$LIBDIR/sign-dlls.sh" --check system32/psapi.dll >/dev/null 2>&1; then
+            doc_item ok "$(L "聊天圖片修正（psapi.dll）" "Chat photo fix (psapi.dll)" "トーク画像の修正（psapi.dll）")"
+        else
+            doc_item bad "$(L "沒有聊天圖片修正（psapi.dll），點圖片可能沒有反應" "The chat photo fix (psapi.dll) is missing; photos may not open" "トーク画像の修正（psapi.dll）がなく、画像が開かない可能性があります")" "line-for-linux install"
+        fi
+    fi
     (( found )) || doc_item warn "$(L "找不到可以檢查的 DLL（還沒安裝？）" "No DLLs to check (not installed yet?)" "確認する DLL がありません（未インストール？）")" "line-for-linux install"
 }
 

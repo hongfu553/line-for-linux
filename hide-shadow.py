@@ -12,7 +12,7 @@ LINE 主視窗四周有 8 個 override-redirect 的細視窗（四邊＋四角�
 
 判斷一個視窗是 LINE 陰影的條件（全部成立）：
   • override-redirect（視窗管理員不管的視窗）且目前是顯示中
-  • WM_CLASS 是 line.exe
+  • WM_CLASS 是 line.exe，或圖片檢視器 linemediaplayer.exe
   • 最短邊 <= 40px（陰影只是細邊條/角落）
   • 沒有視窗標題（真正的 LINE 視窗有標題）
   • 有 WM_TRANSIENT_FOR（指向真正的 LINE 視窗）
@@ -52,6 +52,8 @@ AnyPropertyType = 0
 # 陰影視窗判定門檻
 MAX_SHORT_EDGE = 40   # 最短邊超過這個就不是陰影（是真的視窗）
 MIN_LONG_EDGE = 8     # 太小的忽略
+# 會畫這種陰影的 LINE 程式：主程式、圖片與影片檢視器
+LINE_CLASSES = {"line.exe", "linemediaplayer.exe"}
 
 
 class XWindowAttributes(ctypes.Structure):
@@ -185,6 +187,10 @@ def _has_title(x, dpy, wid, net_wm_name):
     return False
 
 
+def _is_line_window(x, dpy, wid):
+    return not LINE_CLASSES.isdisjoint(c.lower() for c in _wm_class(x, dpy, wid))
+
+
 def _is_line_shadow(x, dpy, wid, net_wm_name, state=IsViewable):
     attr = XWindowAttributes()
     if not x.XGetWindowAttributes(dpy, wid, ctypes.byref(attr)):
@@ -195,8 +201,7 @@ def _is_line_shadow(x, dpy, wid, net_wm_name, state=IsViewable):
     long_edge = max(attr.width, attr.height)
     if short_edge > MAX_SHORT_EDGE or long_edge < MIN_LONG_EDGE:
         return False
-    name, cls = _wm_class(x, dpy, wid)
-    if name.lower() != "line.exe" and cls.lower() != "line.exe":
+    if not _is_line_window(x, dpy, wid):
         return False
     if _has_title(x, dpy, wid, net_wm_name):
         return False
@@ -342,7 +347,7 @@ class Strips:
 
     def windows(self):
         """目前所有屬於 LINE 的頂層視窗。"""
-        return [w for w in _children(self.x, self.dpy, self.root) if "line.exe" in (c.lower() for c in _wm_class(self.x, self.dpy, w))]
+        return [w for w in _children(self.x, self.dpy, self.root) if _is_line_window(self.x, self.dpy, w)]
 
     def sweep(self):
         """檢查所有視窗；回傳有沒有看到 LINE。"""

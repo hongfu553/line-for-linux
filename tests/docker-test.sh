@@ -15,6 +15,9 @@ cache=()
 [[ -z "${CACHE:-}" ]] || cache=(-v "$CACHE:/cache:ro")
 [[ -z "${PKGS:-}" ]] || cache+=(-v "$PKGS:/pkgs:ro")
 run() { docker run --rm --cpus 4 --shm-size 512m -e TEST_LANG="${TEST_LANG:-}" -v "$PWD:/src:ro" -v "$OUT:/out" "${cache[@]}" "$1" bash /src/tests/in-container.sh; }
+# 聊天圖片修正：repo 裡的 DLL 必須和原始碼編出來的完全相同；測試程式給容器用
+psapi/build.sh "$OUT/psapi" >/dev/null
+cmp psapi/psapi.dll "$OUT/psapi/psapi.dll" || { echo "FAIL  psapi/psapi.dll 不是由目前的原始碼編出來的，請執行 psapi/build.sh"; exit 1; }
 pids=()
 for i in "${images[@]}"; do run "$i" & pids+=("$!"); done
 rc=0

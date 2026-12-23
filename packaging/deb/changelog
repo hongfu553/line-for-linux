@@ -1,3 +1,12 @@
+line-for-linux (1.2.1) unstable; urgency=medium
+
+  * Fix chat photos not opening with LINE 26.7, which asks Wine for process
+    information that Wine does not provide yet (Wine bug 61040).
+  * Fix photos showing as a white window, and hide the photo viewer's leftover
+    window shadows.
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Thu, 24 Dec 2026 12:00:00 +0800
+
 line-for-linux (1.2.0) unstable; urgency=medium
 
   * Behaviour change: removing or purging the package no longer deletes LINE
