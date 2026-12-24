@@ -1,3 +1,12 @@
+line-for-linux (1.3.0) unstable; urgency=medium
+
+  * Native tray icon and menu on GNOME (AppIndicator extension) and other
+    desktops with StatusNotifierItem support: a monochrome icon that follows
+    the theme, a dot for unread messages, and LINE's menu drawn by the
+    desktop. Wine's icon is still used where this is not available.
+
+ -- hongfu553 <148576720+hongfu553@users.noreply.github.com>  Fri, 25 Dec 2026 12:00:00 +0800
+
 line-for-linux (1.2.2) unstable; urgency=medium
 
   * Fix the tray icon ignoring clicks after the screen was locked or the

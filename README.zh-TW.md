@@ -17,7 +17,7 @@
 
 ✅ **一個套件、一次確認**：自動下載 Wine 和 LINE，1～3 分鐘靜默裝完  
 ✅ **自給自足**：所有東西都在你的家目錄，不影響系統的 Wine，也不需要 Bottles  
-✅ **像原生程式**：選單與工作列圖示、系統匣圖示、中文字型、fcitx5 和 ibus 輸入法  
+✅ **像原生程式**：選單與工作列圖示、原生的系統匣圖示與選單、中文字型、fcitx5 和 ibus 輸入法  
 ✅ **修正 LINE 在 Wine 下的問題**：簽章檢查錯誤、聊天圖片打不開、視窗陰影殘留  
 ✅ **使用系統的檔案管理員**：「Open folder」不會跳出 Wine 自己的視窗  
 ✅ **內建健康檢查**：`line-for-linux doctor` 找出問題並建議修正方式
@@ -118,7 +118,8 @@ tar -I zstd -xf line-prefix-*.tar.zst -C ~/.local/share/line-wine
 
 - **簽章檢查**：Windows 系統 DLL 沒有簽章時 LINE 會拒絕啟動，而 Wine 的 DLL 就沒有。`sign-dlls.sh` 會在你的電腦上產生一張自簽憑證，**只簽署這個 prefix 裡**的 DLL。LINE 會看簽署者的名稱，所以憑證上寫的是「Microsoft Windows」；它**不是** Microsoft 的憑證，不會加入任何信任清單，私鑰也不會離開你的電腦。做法來自 [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine)。
 - **視窗陰影**：LINE 用八個細視窗畫陰影，在 XWayland 下會蓋在其他程式上面。它們同時也是縮放視窗的把手，所以 `hide-shadow.py` 只在 LINE 不是使用中視窗時隱藏它們。辨識這些視窗的條件同樣參考自 [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine)。
-- **系統匣圖示**：桌面的系統匣消失再出現後（鎖定螢幕、睡眠），Wine 會丟掉圖示上的所有點擊。同一個 `psapi.dll` 會發現並重新註冊圖示。
+- **原生的系統匣圖示**：`tray.py` 向桌面註冊圖示（StatusNotifierItem），並由桌面繪製 LINE 的選單。`psapi.dll` 負責回報未讀狀態，並把選到的項目交給 LINE。桌面不支援時會使用 Wine 的圖示；設定 `LINE_NATIVE_TRAY=0` 可以強制這樣做。
+- **Wine 的系統匣圖示**：桌面的系統匣消失再出現後（鎖定螢幕、睡眠），Wine 會丟掉圖示上的所有點擊。同一個 `psapi.dll` 會發現並重新註冊圖示。
 - **聊天圖片**：LINE 26.7 會確認圖片檢視器真的是自己的程式，但 Wine 還不支援這項查詢（[Wine bug 61040](https://bugs.winehq.org/show_bug.cgi?id=61040)）。這個 prefix 裡有一個小型的 `psapi.dll` 負責回答，原始碼在 [`psapi/`](psapi/psapi.c)。
 - **Open folder**：LINE 會執行 `explorer /select,…`，由一個小腳本接手，改用你的檔案管理員開啟。
 - **GNOME 原生檔案對話框**（實驗性）：`line-for-linux build-portal` 會編譯一份加上未合併補丁的 Wine，還沒有搭配 LINE 測試過。

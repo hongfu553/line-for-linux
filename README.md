@@ -17,7 +17,7 @@
 
 ✅ **One package, one question** — Wine and LINE are downloaded and installed silently in 1–3 minutes  
 ✅ **Self-contained** — everything lives in your home directory; your system Wine and Bottles are not touched  
-✅ **Feels native** — menu and dock icon, tray icon, Chinese/Japanese fonts, fcitx5 / ibus input  
+✅ **Feels native** — menu and dock icon, native tray icon and menu, Chinese/Japanese fonts, fcitx5 / ibus input  
 ✅ **LINE problems under Wine fixed** — signature errors, chat photos that do not open, leftover window shadows  
 ✅ **Your file manager** — "Open folder" opens the real one, not Wine's  
 ✅ **Built-in check-up** — `line-for-linux doctor` finds problems and suggests fixes
@@ -118,7 +118,8 @@ Everything is in `~/.local/share/line-wine/`: a [Kron4ek Wine build](https://git
 
 - **Signature check**: LINE refuses to start when Windows system DLLs are unsigned, and Wine's are. `sign-dlls.sh` creates a self-signed certificate on your computer and signs the DLLs *inside this prefix only*. LINE looks at the signer's name, so the certificate says "Microsoft Windows"; it is **not** a Microsoft certificate, is never added to any trust store, and its key never leaves your computer. The method comes from [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine).
 - **Window shadows**: LINE draws its shadow with eight thin windows that stay above other apps under XWayland. They are also the resize handles, so `hide-shadow.py` hides them only while LINE is not focused. How it recognises these windows is also based on [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine).
-- **Tray icon**: after the desktop's tray disappears and returns (screen lock, sleep), Wine drops every click on the icon. The same `psapi.dll` notices this and registers the icon again.
+- **Native tray icon**: `tray.py` registers an icon with the desktop (StatusNotifierItem) and draws LINE's menu there. `psapi.dll` tells it about unread messages and passes the chosen entry to LINE. If the desktop does not support it, Wine's icon is used; `LINE_NATIVE_TRAY=0` forces that.
+- **Wine's tray icon**: after the desktop's tray disappears and returns (screen lock, sleep), Wine drops every click on the icon. The same `psapi.dll` notices this and registers the icon again.
 - **Chat photos**: LINE 26.7 checks that its photo viewer is really its own program, with a query Wine does not support yet ([Wine bug 61040](https://bugs.winehq.org/show_bug.cgi?id=61040)). A small `psapi.dll` in this prefix answers it; its source is in [`psapi/`](psapi/psapi.c).
 - **Open folder**: LINE runs `explorer /select,…`; a small script takes its place and opens your file manager.
 - **GNOME file dialogs** (experimental): `line-for-linux build-portal` compiles Wine with an unmerged patch. It is not tested with LINE.

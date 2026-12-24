@@ -75,6 +75,8 @@ fi
 pkill -u "$(id -u)" -f 'hide-shadow\.py' 2>/dev/null || true
 rm -f "${XDG_RUNTIME_DIR:-/tmp}/line-hide-shadow-$(id -u).lock"
 
+rm -f "$DATA_HOME"/icons/hicolor/scalable/status/line-wine-{,unread-,offline-}symbolic.svg
+
 # 1. 選單項目，以及 LINE 的「開機時自動啟動」建立的項目
 autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/line-wine.desktop"
 if grep -qxF 'X-LineWine-Autostart=true' "$autostart" 2>/dev/null; then
@@ -98,7 +100,7 @@ fi
 
 # 2. 除了 prefix 以外的東西：Wine、啟動腳本、圖示、快取
 shopt -s nullglob dotglob
-for path in "$INSTALL_DIR"/{wine,wine-portal,line.sh,sign-dlls.sh,hide-shadow.py,font-placeholder.py,explorer-shim.sh,bin,locale,psapi.dll,cert,line.png,cache,install.log,.state,.wine.extracting} \
+for path in "$INSTALL_DIR"/{wine,wine-portal,line.sh,sign-dlls.sh,hide-shadow.py,font-placeholder.py,explorer-shim.sh,tray.py,__pycache__,bin,locale,psapi.dll,cert,line.png,cache,install.log,.state,.wine.extracting} \
             "$INSTALL_DIR"/wine-portal.old-* "$INSTALL_DIR"/wine.old-*; do
     if [[ -e "$path" || -L "$path" ]]; then
         rm -rf "$path"

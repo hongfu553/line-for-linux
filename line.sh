@@ -100,6 +100,12 @@ line_running || pkill -u "$(id -u)" -f "$INSTALL_DIR/hide-shadow\.py" 2>/dev/nul
 if [[ -f "$SHADOW_HELPER" ]] && command -v python3 >/dev/null 2>&1 \
    && python3 -c 'import ctypes; ctypes.CDLL("libX11.so.6")' >/dev/null 2>&1; then
     # 拿掉 WINEPREFIX：否則 LINE 剛關閉時，簽署／備份／解除安裝會把這個小工具誤認成還在執行的 LINE
+    # 原生的系統匣圖示（tray.py）和 LINE 裡的 psapi.dll 用這個資料夾溝通；設定 LINE_NATIVE_TRAY=0 可以停用
+    if [[ -f "$INSTALL_DIR/tray.py" && -d "${XDG_RUNTIME_DIR:-}" && "${LINE_NATIVE_TRAY:-1}" != 0 ]]; then
+        export LINE_TRAY_UNIX_DIR="$XDG_RUNTIME_DIR/line-for-linux-tray" LINE_UI_LANG="$UI_LANG"
+        LINE_TRAY_DIR="Z:${LINE_TRAY_UNIX_DIR//\//\\}"
+        export LINE_TRAY_DIR
+    fi
     env -u WINEPREFIX setsid python3 "$SHADOW_HELPER" >/dev/null 2>&1 < /dev/null &
 fi
 

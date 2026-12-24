@@ -1,5 +1,17 @@
 Run the Windows version of LINE on Linux like a native app. / 在 Linux 上像原生程式一樣使用 Windows 版 LINE。/ Windows 版 LINE を Linux でネイティブアプリのように。
 
+## 1.3.0
+
+- New: a native tray icon. It is monochrome like the other icons in the panel, shows a dot for unread messages, and its menu is drawn by the desktop. Works on GNOME with the AppIndicator extension (included in Ubuntu); other desktops with StatusNotifierItem support, such as KDE Plasma, should work too. Elsewhere, the previous icon stays.
+
+**繁體中文**
+
+- 新增：桌面原生的系統匣圖示。和面板上其他圖示一樣是單色，有未讀訊息時會顯示小圓點，選單也由桌面繪製。GNOME 需要 AppIndicator 擴充（Ubuntu 已內建）；KDE Plasma 等支援 StatusNotifierItem 的桌面應該也能用。其他桌面沿用原本的圖示。
+
+**日本語**
+
+- 新機能：デスクトップ標準のトレイアイコン。パネルの他のアイコンと同じ単色で、未読があると点が付き、メニューもデスクトップが描画します。GNOME では AppIndicator 拡張機能が必要です（Ubuntu は標準搭載）。KDE Plasma など StatusNotifierItem 対応のデスクトップでも動作する見込みです。それ以外では従来のアイコンを使います。
+
 ## 1.2.2
 
 - Fixed: after locking the screen or sleeping, the tray icon ignored clicks and LINE's window could not be opened again.

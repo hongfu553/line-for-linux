@@ -26,25 +26,25 @@ case "$ID" in
         get_pkg deb
         t "apt 安裝套件" sh_ "apt-get install -y --no-install-recommends $pkg/*.deb"
         install="apt-get install -y --no-install-recommends"; remove="apt-get remove -y line-for-linux"
-        extra="apt-get install -y --no-install-recommends xvfb x11-utils xdotool ffmpeg libgl1 libgl1-mesa-dri zstd fonts-noto-cjk fonts-noto-color-emoji" ;;
+        extra="apt-get install -y --no-install-recommends xvfb x11-utils xdotool ffmpeg dbus-daemon libgl1 libgl1-mesa-dri zstd fonts-noto-cjk fonts-noto-color-emoji" ;;
     fedora)
         [ -d /pkgs ] || t "安裝建置工具" dnf install -y rpm-build make desktop-file-utils
         get_pkg rpm
         t "dnf 安裝套件" sh_ "dnf install -y --setopt=install_weak_deps=False $pkg/*.rpm"
         install="dnf install -y --setopt=install_weak_deps=False"; remove="dnf remove -y line-for-linux"
-        extra="dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xwininfo xdotool ffmpeg-free mesa-dri-drivers mesa-libGL mesa-libEGL zstd google-noto-sans-cjk-fonts" ;;
+        extra="dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xwininfo xdotool ffmpeg-free dbus-daemon mesa-dri-drivers mesa-libGL mesa-libEGL zstd google-noto-sans-cjk-fonts" ;;
     opensuse*)
         [ -d /pkgs ] || t "安裝建置工具" zypper -n install --no-recommends rpm-build make gzip tar
         get_pkg rpm
         t "zypper 安裝套件" sh_ "zypper -n install --no-recommends --allow-unsigned-rpm $pkg/*.rpm"
         install="zypper -n install --no-recommends --allow-unsigned-rpm"; remove="zypper -n remove line-for-linux"
-        extra="zypper -n install --no-recommends xorg-x11-server-Xvfb xwininfo xdotool ffmpeg Mesa-dri Mesa-libGL1 Mesa-libEGL1 zstd google-noto-sans-tc-fonts" ;;
+        extra="zypper -n install --no-recommends xorg-x11-server-Xvfb xwininfo xdotool ffmpeg dbus-1-daemon Mesa-dri Mesa-libGL1 Mesa-libEGL1 zstd google-noto-sans-tc-fonts" ;;
     arch)
         [ -d /pkgs ] || t "安裝建置工具" pacman -Syu --noconfirm --needed base-devel
         get_pkg arch
         t "pacman 安裝套件" sh_ "pacman -Sy >/dev/null; pacman -U --noconfirm $pkg/*.pkg.tar.zst"
         install="pacman -U --noconfirm"; remove="pacman -R --noconfirm line-for-linux"
-        extra="pacman -S --noconfirm --needed xorg-server-xvfb xorg-xwininfo xdotool ffmpeg mesa zstd noto-fonts-cjk" ;;
+        extra="pacman -S --noconfirm --needed xorg-server-xvfb xorg-xwininfo xdotool ffmpeg dbus mesa zstd noto-fonts-cjk" ;;
 esac
 mkdir -p "/out/packages"; cp $pkg/* /out/packages/ 2>/dev/null
 
@@ -119,6 +119,36 @@ t "line:// 連結交給執行中的 LINE" test -e /tmp/link.ok
 t "LINE 卡住時可以重新啟動" test -e /tmp/hung.ok
 t "quit 完全結束 LINE" test -e /tmp/quit.ok
 t "跟隨桌面縮放" test -e /tmp/dpi.ok
+# 桌面支援時，圖示和選單由桌面繪製；上面的測試沒有 D-Bus，走的是 Wine 的圖示
+cat >/tmp/native.sh <<'IN'
+export HOME=/home/tester LANG=C.UTF-8 DISPLAY=:7 XDG_RUNTIME_DIR=/tmp/runtime
+mkdir -p -m 700 $XDG_RUNTIME_DIR; eval "$(dbus-daemon --session --fork --print-address=1 | sed 's/^/export DBUS_SESSION_BUS_ADDRESS="/;s/$/"/')"
+Xvfb :7 -screen 0 1280x800x24 >/dev/null 2>&1 & sleep 3
+desktop() { python3 /src/tests/fake-desktop.py "$1" /tmp/owner "${@:2}"; }
+line_windows() { for i in $(xwininfo -root -tree | grep '"LINE": ("line.exe"' | awk '{print $1}'); do xwininfo -id "$i" | grep -q IsViewable && echo "$i"; done; }
+wine_icon() { xwininfo -root -tree | grep -q '"explorer.exe")  20x20'; }
+until_ok() { local n=$1; shift; for i in $(seq "$n"); do "$@" && return 0; sleep 1; done; return 1; }
+opened() { [ -n "$(line_windows)" ]; }; closed() { [ -z "$(line_windows)" ]; }; more() { [ "$(line_windows | wc -l)" -gt 1 ]; }
+gone() { ! ps -eo stat=,args= | grep -v '^Z' | grep -q '[L]INE\.exe run'; }
+python3 /src/tests/fake-tray.py & desktop serve & sleep 1
+line-for-linux run >/dev/null 2>&1 & until_ok 60 opened; sleep 6
+desktop show && ! wine_icon && desktop show | grep -q "'Active'" && desktop show | grep -q 'line-wine-offline-symbolic' && touch /tmp/native.ok
+line-for-linux doctor | grep '系統匣圖示' && touch /tmp/native-doctor.ok
+w=$(line_windows | head -1); eval "$(xwininfo -id "$w" | awk '/Absolute.*X/{print "wx="$NF} /Absolute.*Y/{print "wy="$NF} /Width/{print "ww="$NF}')"
+xdotool mousemove $((wx + ww - 15)) $((wy + 15)) sleep .3 click 1; until_ok 10 closed && desktop activate && until_ok 10 opened && touch /tmp/native-open.ok
+desktop click 6; until_ok 10 more && touch /tmp/native-menu.ok
+pkill -9 -f hide-shadow.py; until_ok 30 wine_icon && touch /tmp/native-fallback.ok
+line-for-linux quit; sleep 1; line-for-linux run >/dev/null 2>&1 & until_ok 60 opened; sleep 6
+desktop click 10; until_ok 20 gone && touch /tmp/native-quit.ok
+line-for-linux quit; pkill -f hide-shadow; pkill -f fake-; pkill Xvfb; pkill -f 'dbus-daemon --session'; true
+IN
+su tester -c "bash /tmp/native.sh" >>"/out/$name.log" 2>&1
+t "原生的系統匣圖示與選單" test -e /tmp/native.ok
+t "doctor 看得出使用哪種圖示" test -e /tmp/native-doctor.ok
+t "雙擊原生圖示叫出視窗" test -e /tmp/native-open.ok
+t "從原生選單執行 LINE 的功能" test -e /tmp/native-menu.ok
+t "小工具停止時換回 Wine 的圖示" test -e /tmp/native-fallback.ok
+t "從原生選單結束 LINE" test -e /tmp/native-quit.ok
 wine_user() { as_user "cd /home/tester && PATH=/tmp/open:\$PATH WINEPREFIX=$D/prefix WINEDEBUG=-all WINEDLLOVERRIDES='winemenubuilder.exe=d' timeout 60 $D/wine/bin/wine $1"; }
 mkdir -p /tmp/open; printf '#!/bin/sh\necho "$1" >>/tmp/open/log\n' >/tmp/open/xdg-open; chmod 755 /tmp/open/xdg-open; chmod 777 /tmp/open
 for e in docx xlsx zip mp4 jpg txt pdf; do echo x >/home/tester/Downloads/t.$e; wine_user "start 'C:\\users\\tester\\Downloads\\t.$e'" >>"/out/$name.log" 2>&1; done; sleep 2

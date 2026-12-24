@@ -83,9 +83,19 @@ class _XMapConfigureEvent(ctypes.Structure):
     ]
 
 
+class _XClientMessageEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int), ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
+        ("window", ctypes.c_ulong), ("message_type", ctypes.c_ulong),
+        ("format", ctypes.c_int), ("data", ctypes.c_long * 5),
+    ]
+
+
 class XEvent(ctypes.Union):
     _fields_ = [
         ("type", ctypes.c_int),
+        ("client", _XClientMessageEvent),
         ("xmap", _XMapConfigureEvent),
         ("_pad", ctypes.c_long * 24),
     ]
@@ -126,6 +136,7 @@ def _load_libx11():
     x.XUnmapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
     x.XMapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
     x.XFlush.argtypes = [ctypes.c_void_p]
+    x.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
     x.XFree.argtypes = [ctypes.c_void_p]
     x.XSetErrorHandler.argtypes = [_ERROR_HANDLER]
     x.XSetErrorHandler.restype = ctypes.c_void_p
@@ -226,6 +237,19 @@ def _window_value(x, dpy, wid, atom):
     val = ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[0] if n.value else 0
     x.XFree(data.value)
     return val
+
+
+def _line_clients(x, dpy, root):
+    """視窗管理員管理的視窗，由下往上排。"""
+    atype = ctypes.c_ulong(); afmt = ctypes.c_int()
+    n = ctypes.c_ulong(); rest = ctypes.c_ulong(); data = ctypes.c_void_p()
+    if x.XGetWindowProperty(dpy, root, x.XInternAtom(dpy, b"_NET_CLIENT_LIST_STACKING", 0), 0, 4096, 0, AnyPropertyType,
+                            ctypes.byref(atype), ctypes.byref(afmt), ctypes.byref(n), ctypes.byref(rest),
+                            ctypes.byref(data)) != 0 or not data.value:
+        return []
+    result = ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[:n.value]
+    x.XFree(data.value)
+    return result
 
 
 def _viewable(x, dpy, wid):
@@ -413,6 +437,33 @@ def _single_instance():
     return fp
 
 
+def raise_line(delay=3.0):
+    """把 LINE 最上層的視窗帶到前面並取得焦點。從原生圖示點擊時，桌面不會自動把焦點給 LINE。"""
+    x = _load_libx11()
+    dpy = x.XOpenDisplay(None)
+    if not dpy:
+        return
+    root = x.XDefaultRootWindow(dpy)
+    name = x.XInternAtom(dpy, b"_NET_WM_NAME", 0)
+    deadline = time.monotonic() + delay
+    before = None
+    while time.monotonic() < deadline:
+        time.sleep(0.15)
+        found = 0
+        for wid in _line_clients(x, dpy, root):
+            if _is_line_window(x, dpy, wid) and _viewable(x, dpy, wid) and _has_title(x, dpy, wid, name):
+                found = wid   # 清單由下往上排，最後一個在最上層
+        if found and found != before:
+            event = XEvent()
+            event.client = _XClientMessageEvent(type=33, send_event=1, display=dpy, window=found, format=32,
+                                                message_type=x.XInternAtom(dpy, b"_NET_ACTIVE_WINDOW", 0))
+            event.client.data[0] = 2   # 來自工作列之類的工具：桌面會直接給焦點
+            x.XSendEvent(dpy, root, 0, SubstructureNotifyMask | (1 << 20), ctypes.byref(event))
+            x.XFlush(dpy)
+            before = found
+    x.XCloseDisplay(dpy)
+
+
 def main():
     ap = argparse.ArgumentParser(description="隱藏 LINE (Wine) 的陰影殘留視窗")
     ap.add_argument("--daemon", action="store_true", help="一直常駐，不因 LINE 結束而離開")
@@ -452,6 +503,15 @@ def main():
     xfd = x.XConnectionNumber(dpy)
     ev = XEvent()
 
+    tray = None
+    if os.environ.get("LINE_TRAY_UNIX_DIR"):
+        try:
+            import tray as native_tray   # 同一個資料夾的 tray.py
+            tray = native_tray.Tray(os.environ["LINE_TRAY_UNIX_DIR"], os.environ.get("LINE_UI_LANG", ""), raise_line)
+            tray.start()
+        except (ImportError, OSError) as error:
+            print(f"hide-shadow.py: 原生圖示無法使用：{error}", flush=True)
+
     strips = Strips(x, dpy, root)
     strips.adopt()
     markers = Markers(prefix)
@@ -481,7 +541,10 @@ def main():
             last_sweep = now
             markers.clean()
             autostart.sync()
-            if seen_line or _line_running():
+            line_running = seen_line or _line_running()
+            if tray:
+                tray.running = line_running   # LINE 結束後隱藏圖示，自己更新重啟時會再出現
+            if line_running:
                 last_seen = now
             elif not args.daemon and now - last_seen >= 60.0:
                 break   # LINE 關掉超過 60 秒，結束自己

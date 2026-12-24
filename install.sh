@@ -910,6 +910,16 @@ write_launcher() {
         warn "找不到 $shadow_src，略過陰影修正工具。"
     fi
 
+    # 原生的系統匣圖示：hide-shadow.py 會載入 tray.py；圖示放進使用者的圖示主題，桌面才會依主題上色
+    local icon_src icon_dir="$DATA_HOME/icons/hicolor/scalable/status"
+    if write_if_changed "$INSTALL_DIR/tray.py" 644 <"$SCRIPT_DIR/tray.py"; then
+        ok "已安裝 $INSTALL_DIR/tray.py"
+    fi
+    mkdir -p "$icon_dir"
+    for icon_src in "$SCRIPT_DIR"/icons/line-wine-*.svg; do
+        write_if_changed "$icon_dir/${icon_src##*/}" 644 <"$icon_src" || true
+    done
+
     # 彩色 emoji 字型閃退修正（line.sh 啟動時會用它產生空白字型）
     local font_src="$SCRIPT_DIR/font-placeholder.py"
     if [[ -f "$font_src" ]]; then

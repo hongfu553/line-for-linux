@@ -303,6 +303,16 @@ doc_desktop() {
         fi
     fi
 
+    if installed && line_running; then
+        # tray.py 每秒更新這個檔案；超過 8 秒沒更新時 LINE 會換回 Wine 的圖示
+        local alive="${XDG_RUNTIME_DIR:-/nonexistent}/line-for-linux-tray/alive"
+        if [[ -f "$alive" ]] && (( $(date +%s) - $(stat -c %Y "$alive" 2>/dev/null || echo 0) <= 8 )); then
+            doc_item ok "$(L "系統匣圖示：桌面原生" "Tray icon: native" "トレイアイコン：デスクトップ標準")"
+        else
+            doc_item ok "$(L "系統匣圖示：由 Wine 顯示（桌面不支援原生圖示）" "Tray icon: drawn by Wine (the desktop does not support native icons)" "トレイアイコン：Wine が表示（デスクトップが標準アイコンに未対応）")"
+        fi
+    fi
+
     if [[ -z "$(doc_fact fractional)" ]]; then
         doc_item ok "$(L "沒有偵測到分數縮放" "No fractional scaling detected" "分数スケーリングは検出されませんでした")"
     elif [[ "$(timeout 10 gsettings get org.gnome.mutter experimental-features 2>/dev/null)" == *xwayland-native-scaling* ]]; then
