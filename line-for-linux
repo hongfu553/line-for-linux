@@ -30,6 +30,7 @@ usage() {
                      --accept-terms  同意 LINE 服務條款，全程不詢問
                      --lang LOCALE   LINE 介面的語言，例如 zh_TW.UTF-8
                      --verbose       顯示細節
+  quit             完全結束 LINE（關掉視窗只會縮到系統匣）
   uninstall        移除 LINE 與自帶的 Wine（刪除資料前會再確認）
   backup [資料夾]  備份 LINE 的資料
   sign [--force]   重新簽署 Wine 的 DLL
@@ -46,6 +47,7 @@ usage() {
                      --accept-terms  accept LINE's terms of use, ask nothing
                      --lang LOCALE   language of LINE, e.g. en_US.UTF-8
                      --verbose       show details
+  quit             Quit LINE completely (closing the window keeps it running)
   uninstall        Remove LINE and its Wine (asks before deleting data)
   backup [DIR]     Back up LINE's data
   sign [--force]   Sign the Wine DLLs again
@@ -62,6 +64,7 @@ Data: $INSTALL_DIR" \
                      --accept-terms  LINE の利用規約に同意し、確認を省略
                      --lang LOCALE   LINE の表示言語（例：ja_JP.UTF-8）
                      --verbose       詳細を表示
+  quit             LINE を完全に終了（ウィンドウを閉じても動作は続くため）
   uninstall        LINE と専用の Wine を削除（データの削除前に確認）
   backup [DIR]     LINE のデータをバックアップ
   sign [--force]   Wine の DLL に署名し直す
@@ -94,8 +97,17 @@ in_terminal() {
 }
 
 do_install() {
-    # 選單項目指向 line-wine，套件更新後從選單啟動才會自動更新
-    LINE_WINE_EXEC="line-for-linux run" bash "$LIBDIR/install.sh" "$@"
+    # 選單項目指向 line-wine，套件更新後從選單啟動才會自動更新。
+    # 連點兩次圖示時，只讓一個安裝執行（-o：不讓安裝時啟動的 Wine 繼承這個鎖）
+    local rc=0
+    flock -n -E 75 -o "${XDG_RUNTIME_DIR:-/tmp}/line-for-linux-$(id -u).lock" \
+        env LINE_WINE_EXEC="line-for-linux run" bash "$LIBDIR/install.sh" "$@" || rc=$?
+    if (( rc == 75 )); then
+        L "LINE 正在安裝或更新，請等它完成。" "LINE is already being installed or updated. Please wait." "LINE をインストールまたは更新中です。完了までお待ちください。" >&2
+        [[ -t 2 ]] || ! command -v notify-send >/dev/null 2>&1 \
+            || notify-send -a LINE LINE "$(L "正在安裝或更新，請等它完成。" "Already being installed or updated. Please wait." "インストールまたは更新中です。完了までお待ちください。")" || true
+    fi
+    (( rc == 0 )) || exit "$rc"
     mkdir -p "$INSTALL_DIR/.state"
     printf '%s\n' "$VERSION" >"$STAMP"
 }
@@ -137,6 +149,12 @@ case "$cmd" in
         ;;
     __setup) do_install ;;   # 內部使用：在終端機視窗裡跑安裝
     install|update) do_install "$@" ;;
+    quit)
+        if [[ -x "$INSTALL_DIR/wine/bin/wineserver" ]]; then
+            WINEPREFIX="$INSTALL_DIR/prefix" timeout 15 "$INSTALL_DIR/wine/bin/wineserver" -k || true
+            WINEPREFIX="$INSTALL_DIR/prefix" timeout 15 "$INSTALL_DIR/wine/bin/wineserver" -w || true
+        fi
+        ;;
     uninstall) exec bash "$LIBDIR/uninstall.sh" "$@" ;;
     backup) exec bash "$LIBDIR/backup.sh" "$@" ;;
     sign) exec env LINE_WINE_HOME="$INSTALL_DIR" bash "$LIBDIR/sign-dlls.sh" "$@" ;;

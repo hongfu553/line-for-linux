@@ -28,3 +28,4 @@ EXPORTS
     InitializeProcessForWsWatch = kernel32.K32InitializeProcessForWsWatch @25
     QueryWorkingSet = kernel32.K32QueryWorkingSet @26
     QueryWorkingSetEx = kernel32.K32QueryWorkingSetEx @27
+    LineShow @100

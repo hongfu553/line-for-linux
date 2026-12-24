@@ -60,6 +60,7 @@ GNOME でトレイアイコンを表示するには AppIndicator 拡張機能を
 | `line-for-linux install --lang ja_JP.UTF-8` | 新規インストール時の表示言語を指定（既定はシステムの言語）。以降は LINE の設定で変更 |
 | `line-for-linux backup [フォルダ]` | LINE のデータをバックアップ（先に LINE を終了してください） |
 | `line-for-linux doctor` | 状態を診断して対処法を表示（何も変更しません）。`--issue` で GitHub issue 用の要約だけを出力 |
+| `line-for-linux quit` | LINE を完全に終了（ウィンドウを閉じてもトレイで動作を続けます） |
 | `line-for-linux uninstall` | 現在のユーザーの LINE を削除（トークの削除前に確認） |
 | `line-for-linux help` | すべてのコマンドを表示 |
 
@@ -90,7 +91,8 @@ line-for-linux uninstall
 - ファイル送信では Wine のファイル選択画面が表示されます。ダウンロード、ドキュメント、ピクチャ、デスクトップは実際のフォルダにつながっています。
 - LINE の「Windows の通知を使用」はデスクトップの通知センターには届きません。LINE 独自のポップアップ通知をお使いください。
 - 音声通話とビデオ通話は未検証です。
-- 125 % や 150 % などの分数スケーリングでは、表示がぼやけることがあります。GNOME 47 以降では `xwayland-native-scaling` を有効にし、`winecfg` で DPI を上げると改善します。
+- 125 % や 150 % などの分数スケーリングでは、表示がぼやけることがあります。GNOME 47 以降では `xwayland-native-scaling` を有効にすると改善し、LINE はデスクトップの倍率に自動で合わせます。
+- 文字として入力した絵文字は白黒で表示されます。カラー絵文字フォントは LINE を異常終了させるためです。
 
 ## トラブルシューティング
 
@@ -116,6 +118,7 @@ tar -I zstd -xf line-prefix-*.tar.zst -C ~/.local/share/line-wine
 
 - **署名チェック**：LINE は Windows のシステム DLL に署名がないと起動しませんが、Wine の DLL には署名がありません。`sign-dlls.sh` はお使いのコンピューター上で自己署名証明書を作り、**この prefix の中の DLL だけ**に署名します。LINE は署名者の名前を見るため、証明書の名義は「Microsoft Windows」です。これは Microsoft の証明書では**なく**、信頼済みの証明書として登録されることも、秘密鍵が外部に送られることもありません。この方法は [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine) を参考にしています。
 - **ウィンドウの影**：LINE は 8 個の細いウィンドウで影を描いており、XWayland では他のアプリの上に残ってしまいます。これらはサイズ変更のつまみも兼ねているため、`hide-shadow.py` は LINE が非アクティブのときだけ隠します。これらのウィンドウの判別条件も [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine) を参考にしています。
+- **トレイアイコン**：画面ロックやスリープでデスクトップのトレイが一度消えて戻ると、Wine はアイコンへのクリックをすべて無視します。同じ `psapi.dll` がこれを検出し、アイコンを登録し直します。
 - **トークの画像**：LINE 26.7 は画像ビューアーが本物の自社プログラムかを確認しますが、Wine はまだその問い合わせに対応していません（[Wine bug 61040](https://bugs.winehq.org/show_bug.cgi?id=61040)）。この prefix に置いた小さな `psapi.dll` が代わりに応答します。ソースは [`psapi/`](psapi/psapi.c) にあります。
 - **フォルダを開く**：LINE が実行する `explorer /select,…` を小さなスクリプトが受け取り、普段のファイルマネージャーで開きます。
 - **GNOME のファイル選択画面**（実験的）：`line-for-linux build-portal` で、未統合のパッチを当てた Wine をビルドできます。LINE との組み合わせは未検証です。

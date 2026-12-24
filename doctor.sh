@@ -166,6 +166,14 @@ doc_installation() {
         # 版本就是 bin/<版本>/LINE.exe 的資料夾名稱；LINE 更新後可能有好幾個，取最新的
         newest="$(find "$(dirname "$exe")" -mindepth 2 -maxdepth 2 -iname LINE.exe 2>/dev/null | sed 's|/[^/]*$||; s|.*/||' | sort -V | tail -n1)"
         doc_item ok "LINE ${newest:-?}$(L "：" ": " "：")$exe"
+        if ! grep -qF '[Software\\LINE Corporation\\LINE]' "$INSTALL_DIR/prefix/user.reg" 2>/dev/null; then
+            doc_item bad "$(L "LINE 的登錄資料遺失，會顯示「Invalid install path」" "LINE's registry data is missing; it shows \"Invalid install path\"" "LINE のレジストリ情報がなく、「Invalid install path」と表示されます")" "line-for-linux install"
+        fi
+        if [[ -f "$INSTALL_DIR/.state/open-types" ]]; then
+            doc_item ok "$(L "從 LINE 開啟的檔案會用桌面預設的程式" "Files opened from LINE use your default programs" "LINE から開くファイルは既定のアプリで開きます")"
+        else
+            doc_item warn "$(L "從 LINE 點開檔案可能沒有反應" "Files may not open from LINE" "LINE からファイルを開けない可能性があります")" "line-for-linux install"
+        fi
     else
         doc_item bad "$(L "找不到 LINE 執行檔" "The LINE program is missing" "LINE の実行ファイルが見つかりません")" "line-for-linux install"
     fi
@@ -216,6 +224,9 @@ doc_fonts() {
     else
         doc_item bad "$(L "找不到中日韓字型，文字會顯示成方塊" "No CJK font; text will show as boxes" "日中韓フォントがなく、文字が四角で表示されます")" \
             "$(doc_install_cmd fonts-noto-cjk google-noto-sans-cjk-fonts noto-fonts-cjk) && line-for-linux install"
+    fi
+    if [[ -d "$INSTALL_DIR/prefix/drive_c/windows/Fonts" && ! -s "$INSTALL_DIR/prefix/drive_c/windows/Fonts/line-noto-emoji.ttf" ]]; then
+        doc_item warn "$(L "沒有 emoji 字型，部分 emoji 會顯示成方塊" "No emoji font; some emoji show as boxes" "絵文字フォントがなく、一部の絵文字が四角で表示されます")" "line-for-linux install"
     fi
     # 條件與檔名要和 line.sh 產生替代字型的地方一致
     while IFS= read -r family; do

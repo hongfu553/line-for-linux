@@ -6,7 +6,7 @@ GenericName=Instant Messenger
 GenericName[zh_TW]=即時通訊
 Comment=Run the Windows version of LINE with a bundled Wine
 Comment[zh_TW]=用自帶的 Wine 執行 Windows 版 LINE（第一次使用會自動安裝）
-Exec=line-for-linux run
+Exec=line-for-linux run %u
 Icon=internet-chat
 Terminal=false
 GenericName[ja]=メッセンジャー
@@ -15,3 +15,11 @@ Categories=Network;InstantMessaging;
 Keywords=line;chat;messenger;wine;
 StartupNotify=true
 StartupWMClass=line.exe
+MimeType=x-scheme-handler/line;x-scheme-handler/lineb;
+Actions=quit;
+
+[Desktop Action quit]
+Name=Quit LINE
+Name[zh_TW]=完全結束 LINE
+Name[ja]=LINE を終了
+Exec=line-for-linux quit

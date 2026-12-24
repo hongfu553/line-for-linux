@@ -17,8 +17,33 @@ export WINEARCH=win64
 export WINEDEBUG="${WINEDEBUG:--all}"
 # LINE 介面語言：安裝時記錄（line-for-linux install --lang ja_JP.UTF-8 可以更改）
 LINE_LANG="$(head -n1 "$INSTALL_DIR/.state/lang" 2>/dev/null || true)"
-export LANG="${LINE_LANG:-zh_TW.UTF-8}"
-unset LC_ALL LC_MESSAGES
+# 先記下原本的環境；從 LINE 開啟其他程式時，open-shim.sh 會還原
+export LINE_HOST_ENV=1
+for name in WAYLAND_DISPLAY LANG LC_ALL LC_MESSAGES LC_CTYPE LOCPATH XMODIFIERS; do
+    export "LINE_HOST_$name=${!name:-}"
+done
+# 系統沒有這個語言環境時，Wine 只認得英文字母：中文檔名變成亂碼、無法存檔、輸入法失效。
+# 先試著在安裝目錄裡自己產生一份（不需要 root），不行的話退回 C.UTF-8（介面語言由 LINE 自己的設定決定）。
+LANG="${LINE_LANG:-zh_TW.UTF-8}"
+has_locale() { locale -a 2>/dev/null | tr '[:upper:]' '[:lower:]' | sed 's/utf-8$/utf8/' | grep -xF "$(tr '[:upper:]' '[:lower:]' <<<"$1" | sed 's/utf-8$/utf8/')" >/dev/null; }
+if ! has_locale "$LANG"; then
+    # 每個 glibc 版本分開放，系統升級後會重新產生
+    locale_dir="$INSTALL_DIR/locale/$(getconf GNU_LIBC_VERSION 2>/dev/null | tr ' ' '-')"
+    if [[ ! -d "$locale_dir/$LANG" && -f "/usr/share/i18n/locales/${LANG%%.*}" ]] && command -v localedef >/dev/null 2>&1; then
+        mkdir -p "$locale_dir"
+        localedef -i "${LANG%%.*}" -f UTF-8 "$locale_dir/$LANG" >/dev/null 2>&1 || true
+    fi
+    if [[ -f "$locale_dir/$LANG/LC_CTYPE" ]]; then
+        export LOCPATH="$locale_dir"
+    else
+        LANG=C.UTF-8
+    fi
+fi
+export LANG 2>/dev/null   # 這個 bash 自己還沒讀到新的語言環境，會多印一行警告
+unset LC_ALL LC_MESSAGES LC_CTYPE
+case "${LINE_LANG:-zh_TW}" in zh*) UI_LANG=zh ;; ja*) UI_LANG=ja ;; *) UI_LANG=en ;; esac
+# L 中文 英文 日文
+L() { case "$UI_LANG" in zh) printf '%s' "$1" ;; ja) printf '%s' "$3" ;; *) printf '%s' "$2" ;; esac; }
 # 不讓 Wine 在 Linux 選單裡產生 .desktop 捷徑（我們自己有一個）
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}winemenubuilder.exe=d"
 # LINE 的影音播放器需要 std::cyl_bessel_i，Wine 內建的 msvcp140_2 沒有實作，會一啟動就中止；
@@ -110,11 +135,49 @@ fi
 
 [[ "${1:-}" != "--show" ]] || shift   # 舊參數，現在是預設行為
 
+# 從 LINE 開啟連結和檔案時，經過 open-shim.sh
+if [[ -x "$INSTALL_DIR/bin/xdg-open" ]]; then
+    export PATH="$INSTALL_DIR/bin:$PATH"
+fi
+
 if line_running; then
-    # 叫出已在執行的 LINE 的視窗；找不到它的系統匣圖示時，改為再執行一次（LINE 是單一實例，不會開出第二個）
-    python3 "$SHADOW_HELPER" --show-line 2>/dev/null && exit 0
-    cd "$(dirname "$LINE_EXE")"
-    exec "$WINE_DIR/bin/wine" "$LINE_EXE" "$@"
+    if (( $# )); then   # 帶著 line:// 連結：交給已在執行的 LINE（LINE 是單一實例，不會開出第二個）
+        cd "$(dirname "$LINE_EXE")"
+        exec "$WINE_DIR/bin/wine" "$LINE_EXE" "$@"
+    fi
+    show_rc=0
+    timeout -k 2 20 "$WINE_DIR/bin/wine" rundll32 psapi.dll,LineShow >/dev/null 2>&1 || show_rc=$?
+    (( show_rc != 0 )) || exit 0
+    # 視窗叫不出來：LINE 卡住了。問使用者要不要重新啟動，否則只能自己去找行程來結束
+    text="$(L "LINE 沒有回應。要結束它並重新啟動嗎？聊天紀錄不會受影響。" \
+              "LINE is not responding. Close it and start it again? Your chats are not affected." \
+              "LINE が応答していません。終了して起動し直しますか？トークには影響しません。")"
+    if [[ -t 0 && -t 1 ]]; then
+        read -r -p "$text [y/N] " answer
+        [[ "$answer" == [yY]* ]] || exit 1
+    elif command -v zenity >/dev/null 2>&1; then
+        env -u WINEPREFIX zenity --question --title=LINE --width=380 --text="$text" 2>/dev/null || exit 1
+    else
+        exit 1
+    fi
+    timeout 15 "$WINE_DIR/bin/wineserver" -k || true
+    timeout 15 "$WINE_DIR/bin/wineserver" -w || true
+fi
+
+# ---------------------------------------------------------------------------
+# 高解析度螢幕：桌面用 Xft.dpi 告訴 X11 程式目前的縮放，但 Wine 不會看，LINE 就會太小。
+# 只在 LINE 沒有執行時調整；使用者自己用 winecfg 改過的值不動。
+# ---------------------------------------------------------------------------
+DPI_FILE="$INSTALL_DIR/.state/dpi"   # 我們上次設定的值
+dpi="$(xprop -root RESOURCE_MANAGER 2>/dev/null | grep -oE 'Xft\.dpi:(\\t|[[:space:]])*[0-9]+' | grep -oE '[0-9]+$' | head -n1 || true)"
+[[ "$dpi" =~ ^[0-9]{2,3}$ ]] && (( dpi >= 96 && dpi <= 480 )) || dpi=96
+current="$(awk '/^\[/ { hit = (index($0, "[Control Panel\\\\Desktop]") == 1) } hit && /^"LogPixels"=dword:/ { sub(/.*:/, ""); print; exit }' "$WINEPREFIX/user.reg" 2>/dev/null || true)"
+current=$(( 16#${current:-60} ))
+if (( dpi != current && current == $(cat "$DPI_FILE" 2>/dev/null || echo 96) )); then
+    if "$WINE_DIR/bin/wine" reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$dpi" /f >/dev/null 2>&1; then
+        printf '%s\n' "$dpi" >"$DPI_FILE"
+        timeout 20 "$WINE_DIR/bin/wineserver" -w || true
+    fi
 fi
 
 # LINE 每次執行都會留下一些空的鎖檔，沒在執行時清掉

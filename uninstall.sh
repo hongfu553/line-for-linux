@@ -55,8 +55,10 @@ fi
 
 # LINE 還在跑就先停下
 for pid in $(pgrep -u "$(id -u)" || true); do
+    exe="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+    [[ "${exe##*/}" == wine* ]] || continue   # 只設定了 WINEPREFIX 的其他程式不算
     if grep -qxF "WINEPREFIX=$PREFIX" < <(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ"); then
-        die "LINE 還在執行。請先完全結束 LINE（含系統匣）再移除。"
+        die "LINE 還在執行。請先完全結束 LINE 再移除：line-for-linux quit"
     fi
 done
 
@@ -73,7 +75,12 @@ fi
 pkill -u "$(id -u)" -f 'hide-shadow\.py' 2>/dev/null || true
 rm -f "${XDG_RUNTIME_DIR:-/tmp}/line-hide-shadow-$(id -u).lock"
 
-# 1. 選單項目
+# 1. 選單項目，以及 LINE 的「開機時自動啟動」建立的項目
+autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/line-wine.desktop"
+if grep -qxF 'X-LineWine-Autostart=true' "$autostart" 2>/dev/null; then
+    rm -f "$autostart"
+    ok "已移除 $autostart"
+fi
 if [[ -f "$DESKTOP_FILE" ]] && grep -qF "$INSTALL_DIR/" "$DESKTOP_FILE"; then
     rm -f "$DESKTOP_FILE"
     ok "已移除 $DESKTOP_FILE"
@@ -91,7 +98,7 @@ fi
 
 # 2. 除了 prefix 以外的東西：Wine、啟動腳本、圖示、快取
 shopt -s nullglob dotglob
-for path in "$INSTALL_DIR"/{wine,wine-portal,line.sh,sign-dlls.sh,hide-shadow.py,font-placeholder.py,explorer-shim.sh,psapi.dll,cert,line.png,cache,install.log,.state,.wine.extracting} \
+for path in "$INSTALL_DIR"/{wine,wine-portal,line.sh,sign-dlls.sh,hide-shadow.py,font-placeholder.py,explorer-shim.sh,bin,locale,psapi.dll,cert,line.png,cache,install.log,.state,.wine.extracting} \
             "$INSTALL_DIR"/wine-portal.old-* "$INSTALL_DIR"/wine.old-*; do
     if [[ -e "$path" || -L "$path" ]]; then
         rm -rf "$path"

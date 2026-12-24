@@ -18,12 +18,12 @@ LINE 主視窗四周有 8 個 override-redirect 的細視窗（四邊＋四角�
   • 有 WM_TRANSIENT_FOR（指向真正的 LINE 視窗）
 
 辨識陰影視窗的條件參考 github.com/maker181/LineMessenger_Wine 的 setup-line-native 腳本。
-另外順便清理 LINE 下載檔案時留下的「檔名:Zone.Identifier」（見 Markers）。
+另外順便清理 LINE 下載檔案時留下的「檔名:Zone.Identifier」（見 Markers），
+並讓 LINE 的「開機時自動啟動」在 Linux 上有作用（見 Autostart）。
 只靠 ctypes 呼叫 libX11，不需要額外的 Python 套件。
 用法：hide-shadow.py [--daemon]
   預設：LINE 行程消失約 60 秒後自動結束（給 line.sh 搭配啟動用）。
   --daemon：一直常駐。
-  --show-line：叫出已在執行的 LINE 視窗（雙擊它的系統匣圖示）後結束；找不到圖示時結束碼 1。
 """
 import argparse
 import ctypes
@@ -39,8 +39,6 @@ import time
 # X11 常數
 SubstructureNotifyMask = 1 << 19
 PropertyChangeMask = 1 << 22
-ButtonPress = 4
-ButtonRelease = 5
 IsUnmapped = 0
 IsViewable = 2
 DestroyNotify = 17
@@ -93,18 +91,6 @@ class XEvent(ctypes.Union):
     ]
 
 
-class _XButtonEvent(ctypes.Structure):
-    _fields_ = [
-        ("type", ctypes.c_int), ("serial", ctypes.c_ulong),
-        ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
-        ("window", ctypes.c_ulong), ("root", ctypes.c_ulong), ("subwindow", ctypes.c_ulong),
-        ("time", ctypes.c_ulong), ("x", ctypes.c_int), ("y", ctypes.c_int),
-        ("x_root", ctypes.c_int), ("y_root", ctypes.c_int), ("state", ctypes.c_uint),
-        ("button", ctypes.c_uint), ("same_screen", ctypes.c_int),
-        ("_pad", ctypes.c_long * 12),
-    ]
-
-
 _ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
 
 
@@ -140,12 +126,6 @@ def _load_libx11():
     x.XUnmapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
     x.XMapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
     x.XFlush.argtypes = [ctypes.c_void_p]
-    x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
-    x.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
-    x.XTranslateCoordinates.argtypes = [
-        ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
-        ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_ulong),
-    ]
     x.XFree.argtypes = [ctypes.c_void_p]
     x.XSetErrorHandler.argtypes = [_ERROR_HANDLER]
     x.XSetErrorHandler.restype = ctypes.c_void_p
@@ -264,49 +244,6 @@ def _children(x, dpy, wid):
     return wids
 
 
-def _in_prefix(pid, prefix):
-    try:
-        with open(f"/proc/{pid}/environ", "rb") as fp:
-            return b"WINEPREFIX=" + os.fsencode(prefix) in fp.read().split(b"\0")
-    except OSError:
-        return False
-
-
-def show_line(x, dpy, prefix):
-    """雙擊 LINE 的系統匣圖示，叫出視窗。
-
-    LINE 縮到系統匣後，再執行一次 LINE 並不會叫出視窗，只有雙擊圖示可以。圖示是 Wine 的 explorer.exe
-    建立的小視窗，可能嵌在桌面的系統匣裡（不是 root 的直接子視窗），所以往下找幾層。
-    事件直接送給圖示視窗，不會移動使用者的滑鼠。
-    """
-    root = x.XDefaultRootWindow(dpy)
-    pid_atom = x.XInternAtom(dpy, b"_NET_WM_PID", 0)
-    level = [root]
-    for _ in range(4):
-        level = [child for wid in level for child in _children(x, dpy, wid)]
-        for wid in level:
-            attr = XWindowAttributes()
-            if "explorer.exe" not in (c.lower() for c in _wm_class(x, dpy, wid)) \
-               or not x.XGetWindowAttributes(dpy, wid, ctypes.byref(attr)) or attr.map_state != IsViewable \
-               or not 8 <= attr.height <= 64 or attr.width < 8 \
-               or not _in_prefix(_window_value(x, dpy, wid, pid_atom), prefix):
-                continue
-            # 沒有系統匣時，Wine 會自己開一條橫的，圖示在最左邊
-            px = py = attr.height // 2
-            rx = ctypes.c_int(); ry = ctypes.c_int(); sub = ctypes.c_ulong()
-            x.XTranslateCoordinates(dpy, wid, root, px, py, ctypes.byref(rx), ctypes.byref(ry), ctypes.byref(sub))
-            for _click in range(2):
-                for kind, mask, state in ((ButtonPress, 1 << 2, 0), (ButtonRelease, 1 << 3, 1 << 8)):
-                    event = _XButtonEvent(
-                        type=kind, display=dpy, window=wid, root=root, time=int(time.monotonic() * 1000) & 0xFFFFFFFF,
-                        x=px, y=py, x_root=rx.value, y_root=ry.value, state=state, button=1, same_screen=1)
-                    x.XSendEvent(dpy, wid, 0, mask, ctypes.byref(event))
-                    x.XSync(dpy, 0)
-                    time.sleep(0.04)
-            return True
-    return False
-
-
 class Strips:
     """管理細邊條。hidden 只記「我們藏起來的」，LINE 自己藏的（例如最大化時）不會被我們叫回來。"""
 
@@ -404,6 +341,60 @@ class Markers:
         return pending
 
 
+class Autostart:
+    """讓 LINE 的「開機時自動啟動」在 Linux 上有作用。
+
+    LINE 只會寫 Windows 登錄檔的 Run，Linux 不會看。這裡依照那個設定，建立或刪除桌面的自動啟動項目。
+    只動自己建立的檔案；登錄檔（user.reg）沒有變動時只做一次 stat。
+    """
+
+    MARK = "X-LineWine-Autostart=true"
+
+    def __init__(self, prefix):
+        self.registry = os.path.join(prefix, "user.reg")
+        self.seen = None
+        config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+        self.entry = os.path.join(config, "autostart", "line-wine.desktop")
+        data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+        self.menu = os.path.join(data, "applications", "line-wine.desktop")
+
+    def wanted(self):
+        inside = False
+        with open(self.registry, encoding="utf-8", errors="replace") as fp:
+            for line in fp:
+                if line.startswith("["):
+                    inside = line.lower().startswith("[software\\\\microsoft\\\\windows\\\\currentversion\\\\run]")
+                elif inside and line.startswith('"LINE"='):
+                    return True
+        return False
+
+    def sync(self):
+        try:
+            changed = os.stat(self.registry).st_mtime_ns
+            if changed == self.seen:
+                return
+            self.seen = changed
+            exists = os.path.lexists(self.entry)
+            if self.wanted():
+                if exists or not os.path.exists(self.menu):
+                    return
+                with open(self.menu, encoding="utf-8") as fp:
+                    keep = fp.read().split("\n[Desktop Action", 1)[0].splitlines()
+                keep = [k for k in keep if not k.startswith(("Actions=", "MimeType="))]
+                # --booting 是 LINE 自己開機啟動時用的參數
+                keep = ["Exec=" + k[5:].replace(" %u", "") + " --booting" if k.startswith("Exec=") else k for k in keep]
+                os.makedirs(os.path.dirname(self.entry), exist_ok=True)
+                with open(self.entry, "w", encoding="utf-8") as fp:
+                    fp.write("\n".join(keep + [self.MARK, ""]))
+            elif exists:
+                with open(self.entry, encoding="utf-8") as fp:
+                    ours = self.MARK in fp.read()
+                if ours:
+                    os.unlink(self.entry)
+        except OSError:
+            return
+
+
 def _single_instance():
     runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
     fp = open(os.path.join(runtime, f"line-hide-shadow-{os.getuid()}.lock"), "w")
@@ -425,18 +416,11 @@ def _single_instance():
 def main():
     ap = argparse.ArgumentParser(description="隱藏 LINE (Wine) 的陰影殘留視窗")
     ap.add_argument("--daemon", action="store_true", help="一直常駐，不因 LINE 結束而離開")
-    ap.add_argument("--show-line", action="store_true", help="叫出已在執行的 LINE 視窗後結束")
     args = ap.parse_args()
     prefix = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prefix")
 
     if not os.environ.get("DISPLAY"):
         return 0
-    if args.show_line:
-        x = _load_libx11()
-        err_cb = _ERROR_HANDLER(lambda _d, _e: 0)   # 要留參照，理由見下面
-        x.XSetErrorHandler(err_cb)
-        dpy = x.XOpenDisplay(None)
-        return 0 if dpy and show_line(x, dpy, prefix) else 1
     lock = _single_instance()
     if lock is None:
         return 0   # 已經有一個在跑了
@@ -471,6 +455,7 @@ def main():
     strips = Strips(x, dpy, root)
     strips.adopt()
     markers = Markers(prefix)
+    autostart = Autostart(prefix)
     last_seen = time.monotonic()
     last_sweep = last_seen
 
@@ -495,12 +480,14 @@ def main():
             seen_line = strips.sweep()
             last_sweep = now
             markers.clean()
+            autostart.sync()
             if seen_line or _line_running():
                 last_seen = now
             elif not args.daemon and now - last_seen >= 60.0:
                 break   # LINE 關掉超過 60 秒，結束自己
 
     markers.clean()
+    autostart.sync()
     x.XCloseDisplay(dpy)
     lock.close()
     del err_cb

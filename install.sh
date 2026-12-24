@@ -629,6 +629,47 @@ setup_folder_open() {
     ok "資料夾改用系統檔案管理員開啟"
 }
 
+# 從 LINE 點開檔案：Wine 除了 PDF 之外不知道該用什麼程式開，點了就沒有反應。
+# 把常見的檔案類型都交給 winebrowser，由它呼叫 xdg-open，用桌面預設的程式開啟。執行檔不在清單裡。
+OPEN_TYPES="pdf doc docx dot dotx rtf odt xls xlsx xlsm csv ods ppt pptx pps ppsx odp odg hwp hwpx pages numbers key epub txt log md json xml yaml yml ini srt ass ics vcf html htm mhtml eml zip rar 7z tar gz tgz bz2 xz zst iso apk jpg jpeg jpe png gif bmp webp heic heif avif tif tiff svg ico psd ai mp4 m4v mov mkv webm avi wmv flv mpg mpeg 3gp ts mp3 m4a aac wav ogg oga opus flac wma amr mid"
+setup_open_files() {
+    local reg="$CACHE_DIR/open.reg" stamp="$STATE_DIR/open-types" ext
+    [[ "$(cat "$stamp" 2>/dev/null)" != "$OPEN_TYPES" ]] || return 0
+    mkdir -p "$CACHE_DIR"
+    {
+        printf 'Windows Registry Editor Version 5.00\r\n\r\n'
+        # Wine 查詢檔案類型時不看 HKCU
+        printf '[HKEY_LOCAL_MACHINE\\Software\\Classes\\LineForLinux.File\\shell\\open\\command]\r\n'
+        printf '@="\\"C:\\\\windows\\\\system32\\\\winebrowser.exe\\" \\"%%1\\""\r\n\r\n'
+        for ext in $OPEN_TYPES; do
+            printf '[HKEY_LOCAL_MACHINE\\Software\\Classes\\.%s]\r\n@="LineForLinux.File"\r\n\r\n' "$ext"
+        done
+    } >"$reg"
+    wine_run "$WINE_DIR/bin/wine" regedit /S "$reg" || { warn "設定「用系統程式開啟檔案」失敗（不影響其他功能）"; return 0; }
+    wine_run "$WINE_DIR/bin/wineserver" -w || true
+    rm -f "$reg"
+    printf '%s\n' "$OPEN_TYPES" >"$stamp"
+    ok "從 LINE 開啟的檔案改用桌面預設的程式"
+}
+
+# emoji：系統的彩色 emoji 字型會讓 LINE 閃退（見 font-placeholder.py），擋掉之後大部分 emoji 會變成方塊。
+# 補上 Google 的 Noto Emoji（外框字型，SIL Open Font License 1.1），只放在 LINE 的 prefix 裡。
+EMOJI_URL="https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf"
+EMOJI_SHA256="de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551"
+setup_emoji() {
+    local font="$PREFIX/drive_c/windows/Fonts/line-noto-emoji.ttf" tmp="$CACHE_DIR/NotoEmoji.ttf"
+    [[ ! -s "$font" ]] || return 0
+    mkdir -p "$CACHE_DIR"
+    [[ -s "$tmp" ]] || download "$EMOJI_URL" "$tmp" || { warn "下載 emoji 字型失敗，部分 emoji 會顯示成方塊（下次安裝或更新時會再試）"; return 0; }
+    if [[ "$(sha256sum <"$tmp" | cut -d' ' -f1)" != "$EMOJI_SHA256" ]]; then
+        rm -f "$tmp"
+        warn "emoji 字型的 SHA-256 不符，不使用它。"
+        return 0
+    fi
+    mv -f "$tmp" "$font"
+    ok "已安裝 emoji 字型"
+}
+
 # LINE 的圖片檢視器和通話視窗會用 DirectComposition 顯示，Wine 畫不出來，視窗會整片白色。
 # 只對這兩個程式停用 dcomp，它們就會改用一般方式。使用者自己設定過的值不動。
 setup_viewer() {
@@ -802,15 +843,45 @@ install_line() {
 # ---------------------------------------------------------------------------
 # 步驟 8：找出執行檔並產生 line.sh
 # ---------------------------------------------------------------------------
+# LINE 靠登錄檔的這個項目找到自己。安裝後太快斷電等情況會讓它遺失，LINE 就只會顯示「Invalid install path」，
+# 而重新安裝又會因為檔案都在而跳過，所以在這裡補回來。
+repair_registry() {
+    local key='HKCU\Software\LINE Corporation\LINE' base dir version
+    ! grep -qF '[Software\\LINE Corporation\\LINE]' "$PREFIX/user.reg" || return 0
+    dir="$(dirname "$LINE_EXE")"
+    version="$(find "$dir" -mindepth 2 -maxdepth 2 -iname LINE.exe 2>/dev/null | sed 's|/[^/]*$||; s|.*/||' | sort -V | tail -n1)"
+    [[ -n "$version" ]] || return 0
+    base="C:${dir#"$PREFIX/drive_c"}"
+    base="${base//\//\\}"
+    wine_run "$WINE_DIR/bin/wine" reg add "$key" /v InstallDir /t REG_SZ /d "$base\\$version" /f >/dev/null 2>&1 \
+        && wine_run "$WINE_DIR/bin/wine" reg add "$key" /v LauncherPath /t REG_SZ /d "$base\\LineLauncher.exe" /f >/dev/null 2>&1 \
+        && wine_run "$WINE_DIR/bin/wine" reg add "$key" /v InstallSystemVersion /t REG_SZ /d 1 /f >/dev/null 2>&1 \
+        || { warn "補回 LINE 的登錄資料失敗"; return 0; }
+    wine_run "$WINE_DIR/bin/wineserver" -w || true
+    ok "已補回 LINE 的登錄資料"
+}
+
 write_launcher() {
     step 8 "找出 LINE 執行檔並產生啟動腳本"
     local exe
     exe="$(find_line_exe)" || die "在 $PREFIX/drive_c 裡找不到 LineLauncher.exe 或 LINE.exe。"
     info "找到：$exe"
     LINE_EXE="$exe"
+    repair_registry
     # 靜默安裝（/S）不會建立 LINE 的 Data 資料夾，缺了它第一次啟動會報
     # 「Launch error detected … Could not create files in …\LINE\Data」
-    mkdir -p "$(dirname "$(dirname "$exe")")/Data"
+    local data
+    data="$(dirname "$(dirname "$exe")")/Data"
+    mkdir -p "$data"
+    # LINE 第一次啟動前指定介面語言；之後以使用者在 LINE 裡的設定為準
+    if ! grep -qs '^language=' "$data/LINE.ini"; then
+        local line_lang="${LINE_LANG%%.*}"
+        if grep -qs '^\[global\]' "$data/LINE.ini"; then
+            sed -i "s/^\\[global\\]\r\{0,1\}\$/[global]\nlanguage=${line_lang/_/-}/" "$data/LINE.ini"
+        else
+            printf '[global]\nlanguage=%s\n' "${line_lang/_/-}" >>"$data/LINE.ini"
+        fi
+    fi
 
     local tpl="$SCRIPT_DIR/line.sh"
     [[ -f "$tpl" ]] || die "找不到範本 $tpl（install.sh 要在專案資料夾裡執行）。"
@@ -847,6 +918,15 @@ write_launcher() {
         fi
     else
         warn "找不到 $font_src，系統有彩色 emoji 字型時 LINE 可能會隨機閃退。"
+    fi
+
+    # LINE 開啟連結與檔案時用的 xdg-open（還原桌面的環境變數）
+    local open_src="$SCRIPT_DIR/open-shim.sh"
+    if [[ -f "$open_src" ]]; then
+        mkdir -p "$INSTALL_DIR/bin"
+        if write_if_changed "$INSTALL_DIR/bin/xdg-open" 755 <"$open_src"; then
+            ok "已安裝 $INSTALL_DIR/bin/xdg-open"
+        fi
     fi
 
     # 「Open folder」改用系統檔案管理員的小腳本（line.sh 啟動時會放進 LINE 的資料夾）
@@ -930,6 +1010,17 @@ write_desktop() {
     # 套件移除後指令不見了，TryExec 讓桌面環境自動隱藏這個項目；沒有裝套件時則看啟動腳本在不在
     local try_exec="${LINE_WINE_EXEC:-$LAUNCHER}"
     try_exec="${try_exec% run}"
+    # 圖示的右鍵選單：完全結束 LINE（關掉視窗只會縮到系統匣）。只有裝了套件才有這個指令
+    local actions=""
+    if [[ -n "${LINE_WINE_EXEC:-}" ]]; then
+        actions="Actions=quit;
+
+[Desktop Action quit]
+Name=Quit LINE
+Name[zh_TW]=完全結束 LINE
+Name[ja]=LINE を終了
+Exec=$try_exec quit"
+    fi
     if write_if_changed "$DESKTOP_FILE" 644 <<EOF
 [Desktop Entry]
 Type=Application
@@ -941,7 +1032,7 @@ Comment=LINE for Windows (Wine)
 Comment[zh_TW]=透過 Wine 執行的 Windows 版 LINE
 GenericName[ja]=メッセンジャー
 Comment[ja]=Wine で動作する Windows 版 LINE
-Exec=${LINE_WINE_EXEC:-"$LAUNCHER"}
+Exec=${LINE_WINE_EXEC:-"$LAUNCHER"} %u
 TryExec=$try_exec
 X-LineWine-Dir=$INSTALL_DIR/
 $icon_line
@@ -950,6 +1041,8 @@ Categories=Network;InstantMessaging;
 Keywords=line;chat;messenger;
 StartupNotify=true
 StartupWMClass=$wmclass
+MimeType=x-scheme-handler/line;x-scheme-handler/lineb;
+$actions
 EOF
     then
         ok "已寫入 $DESKTOP_FILE（StartupWMClass=$wmclass）"
@@ -1051,6 +1144,8 @@ main() {
     setup_fonts
     link_user_dirs
     setup_folder_open
+    setup_open_files
+    setup_emoji
     setup_viewer
     sign_dlls
     install_line

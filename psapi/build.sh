@@ -5,14 +5,15 @@
 # 一般建置和安裝都不需要編譯器。輸出是固定的，同樣的原始碼會得到完全相同的檔案。
 # 用法：psapi/build.sh [輸出資料夾]    預設直接更新 psapi/psapi.dll；指定資料夾時另外產生 test-psapi.exe
 set -euo pipefail
-cd "$(dirname "$0")"
 out="${1:-}"
+[[ -z "$out" ]] || { mkdir -p "$out"; out="$(readlink -f "$out")"; }   # 先換成絕對路徑，下面會切換資料夾
+cd "$(dirname "$0")"
 image=line-wine-mingw
 docker build -q -t "$image" - >/dev/null <<'IMG'
 FROM debian:13
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64-win32
 IMG
-if [[ -n "$out" ]]; then mkdir -p "$out"; out="$(readlink -f "$out")"; else out="$PWD"; fi
+[[ -n "$out" ]] || out="$PWD"
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/s:ro" -v "$out:/o" "$image" sh -euc '
     cd /s
     x86_64-w64-mingw32-gcc -Os -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-ident \

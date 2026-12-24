@@ -12,7 +12,6 @@ set -euo pipefail
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 INSTALL_DIR="${LINE_WINE_HOME:-$DATA_HOME/line-wine}"
 PREFIX="$INSTALL_DIR/prefix"
-WINESERVER="$INSTALL_DIR/wine/bin/wineserver"
 
 die() { printf '✗ %s\n' "$*" >&2; exit 1; }
 
@@ -39,8 +38,10 @@ command -v zstd >/dev/null 2>&1 || die "找不到 zstd。請安裝：sudo apt in
 
 # prefix 正在使用時打包，LINE 的資料庫可能不一致：檢查有沒有行程帶著這個 WINEPREFIX
 for pid in $(pgrep -u "$(id -u)" || true); do
+    exe="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+    [[ "${exe##*/}" == wine* ]] || continue   # 只設定了 WINEPREFIX 的其他程式不算
     if grep -qxF "WINEPREFIX=$PREFIX" < <(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ"); then
-        die "LINE（或這個 prefix 的其他 Wine 程式）還在執行。請先完全結束 LINE（含系統匣），或執行：WINEPREFIX=\"$PREFIX\" \"$WINESERVER\" -k"
+        die "LINE（或這個 prefix 的其他 Wine 程式）還在執行。請先完全結束 LINE：line-for-linux quit"
     fi
 done
 

@@ -89,12 +89,48 @@ for i in $(seq 20); do sleep 1; [ "$(pgrep -f 'LINE\.exe run')" = "$before" ] &&
 # 標記檔清理：只刪真正的標記檔
 dl=$HOME/Downloads; printf x >"$dl/a.jpg"; printf '[ZoneTransfer]\r\nZoneId=3\r\n' >"$dl/a.jpg:Zone.Identifier"; printf 'note' >"$dl/b:Zone.Identifier"
 sleep 12; [ -e "$dl/a.jpg" ] && [ -e "$dl/b:Zone.Identifier" ] && [ ! -e "$dl/a.jpg:Zone.Identifier" ] && touch /tmp/marker.ok
-WINEPREFIX=$HOME/.local/share/line-wine/prefix $HOME/.local/share/line-wine/wine/bin/wineserver -k
+# 鎖定螢幕會讓系統匣消失再出現；之後點圖示仍要能叫出視窗
+hide_line() { w=$(xwininfo -root -tree | grep '"LINE": ("line.exe"' | awk '{print $1}' | while read -r i; do xwininfo -id "$i" | grep -q IsViewable && echo "$i"; done | head -1)
+    eval "$(xwininfo -id "$w" | awk '/Absolute.*X/{print "wx="$NF} /Absolute.*Y/{print "wy="$NF} /Width/{print "ww="$NF}')"; click_close $((wx + ww - 15)) $((wy + 15)); ! line_window; }
+tray() { python3 /src/tests/fake-tray.py & tray_pid=$!; sleep 1; }
+tray; sleep 3; kill $tray_pid; sleep 2; tray; sleep 6
+hide_line && xdotool mousemove 612 12 sleep .3 click --repeat 2 --delay 60 1 && sleep 3 && line_window && touch /tmp/lock.ok
+kill $tray_pid
+# line:// 連結交給已在執行的 LINE；LINE 卡住時使用者同意後要能重新啟動；quit 要完全結束
+before=$(pgrep -f 'LINE\.exe run'); timeout 30 line-for-linux run 'line://nv/chat' </dev/null >/dev/null 2>&1; sleep 2
+for i in $(seq 30); do [ "$(pgrep -f 'LINE\.exe run')" = "$before" ] && touch /tmp/link.ok && break; sleep 1; done   # 轉交用的行程幾秒後會結束
+mkdir -p /tmp/yes; printf '#!/bin/sh\nexit 0\n' >/tmp/yes/zenity; chmod 755 /tmp/yes/zenity
+kill -STOP $before; PATH=/tmp/yes:$PATH line-for-linux run </dev/null >/dev/null 2>&1 &
+for i in $(seq 60); do sleep 1; now=$(pgrep -f 'LINE\.exe run' | head -1); [ -n "$now" ] && [ "$now" != "$before" ] && line_window && touch /tmp/hung.ok && break; done
+line-for-linux quit; sleep 1
+ps -eo stat=,args= | grep -v '^Z' | grep -q '[L]INE\.exe run' || touch /tmp/quit.ok
+# 桌面縮放 200% 時 LINE 也要放大
+xprop -root -f RESOURCE_MANAGER 8s -set RESOURCE_MANAGER 'Xft.dpi:	192'
+line-for-linux run >/dev/null 2>&1 & for i in $(seq 45); do sleep 1; line_window && break; done; sleep 2
+xwininfo -root -tree | grep '"LINE": ("line.exe"' | grep -qE ' 1[0-9]{3}x[0-9]{3}' && touch /tmp/dpi.ok
+line-for-linux quit
 sleep 2; pkill -f hide-shadow; pkill Xvfb; exit $r
 IN
 t "啟動 LINE 並出現登入視窗" su tester -c "bash /tmp/launch.sh"
 t "縮到系統匣後再開一次會叫出視窗" test -e /tmp/second.ok
 t "清理下載資料夾的標記檔" test -e /tmp/marker.ok
+t "鎖定再解鎖後，系統匣圖示仍可點" test -e /tmp/lock.ok
+t "line:// 連結交給執行中的 LINE" test -e /tmp/link.ok
+t "LINE 卡住時可以重新啟動" test -e /tmp/hung.ok
+t "quit 完全結束 LINE" test -e /tmp/quit.ok
+t "跟隨桌面縮放" test -e /tmp/dpi.ok
+wine_user() { as_user "cd /home/tester && PATH=/tmp/open:\$PATH WINEPREFIX=$D/prefix WINEDEBUG=-all WINEDLLOVERRIDES='winemenubuilder.exe=d' timeout 60 $D/wine/bin/wine $1"; }
+mkdir -p /tmp/open; printf '#!/bin/sh\necho "$1" >>/tmp/open/log\n' >/tmp/open/xdg-open; chmod 755 /tmp/open/xdg-open; chmod 777 /tmp/open
+for e in docx xlsx zip mp4 jpg txt pdf; do echo x >/home/tester/Downloads/t.$e; wine_user "start 'C:\\users\\tester\\Downloads\\t.$e'" >>"/out/$name.log" 2>&1; done; sleep 2
+t "從 LINE 開啟各種檔案" sh_ "cat /tmp/open/log; [ \$(sort -u /tmp/open/log | grep -c '^file:///home/tester/Downloads/t\.') = 7 ]"
+t "emoji 字型已安裝" test -s $D/prefix/drive_c/windows/Fonts/line-noto-emoji.ttf
+t "缺少語言環境時仍使用 UTF-8" sh_ "[ -n \"\$(ls -d $D/locale/*/* 2>/dev/null)\" ] || locale -a | grep -qi 'c.utf'"
+as_user "WINEPREFIX=$D/prefix WINEDEBUG=-all $D/wine/bin/wine reg delete 'HKCU\\Software\\LINE Corporation\\LINE' /f; WINEPREFIX=$D/prefix $D/wine/bin/wineserver -w" >>"/out/$name.log" 2>&1
+t "doctor 找得出遺失的登錄資料" sh_ "as_user 'line-for-linux doctor' | grep '✗ LINE 的登錄資料遺失'"
+as_user "timeout 200 line-for-linux install </dev/null" >>"/out/$name.log" 2>&1 & first=$!; sleep 2
+as_user "line-for-linux install </dev/null" >>"/out/$name.log" 2>&1; second=$?; wait $first; first=$?
+t "同時安裝兩次只會執行一個" sh_ "[ $first = 0 ] && [ $second = 75 ]"
+t "重新安裝會補回登錄資料" grep -qF '[Software\\LINE Corporation\\LINE]' $D/prefix/user.reg
 fake_zenity() { mkdir -p /tmp/fake; printf '#!/bin/sh\nexit %s\n' "$1" >/tmp/fake/zenity; chmod 755 /tmp/fake /tmp/fake/zenity; }
 gui_install() { as_user "PATH=/tmp/fake:\$PATH timeout 200 line-for-linux install --gui </dev/null"; }
 fake_zenity 134; t "進度視窗崩潰時照樣裝完" gui_install

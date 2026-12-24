@@ -149,12 +149,34 @@ if [[ "$MODE" == check ]]; then
 fi
 
 # --- 不能在 prefix 使用中時改 DLL ----------------------------------------------
-for pid in $(pgrep -u "$(id -u)" || true); do
-    [[ "$pid" == "$$" ]] && continue
-    if grep -qxF "WINEPREFIX=$PREFIX" < <(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ" || true); then
-        die "這個 prefix 還有 Wine 程式在執行（PID $pid）。請先結束 LINE，或執行：WINEPREFIX=\"$PREFIX\" \"$INSTALL_DIR/wine/bin/wineserver\" -k"
+# 只看真正的 Wine 行程：使用者自己設定了 WINEPREFIX 的終端機之類的不算
+prefix_pids() {
+    local pid exe
+    for pid in $(pgrep -u "$(id -u)" || true); do
+        exe="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+        [[ "${exe##*/}" == wine* ]] || continue
+        if grep -qxF "WINEPREFIX=$PREFIX" < <(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ" || true); then
+            printf '%s\n' "$pid"
+        fi
+    done
+}
+for pid in $(prefix_pids); do
+    if grep -qiE '[\\/]line(launcher)?\.exe' < <(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline" || true); then
+        die "LINE 還在執行（PID $pid）。請先完全結束 LINE：line-for-linux quit"
     fi
 done
+# LINE 已經結束，但它的檢視器、通話等背景程式偶爾會留下來：等一下，還在就結束它們
+if [[ -n "$(prefix_pids)" ]]; then
+    export WINEPREFIX="$PREFIX"
+    timeout 10 "$INSTALL_DIR/wine/bin/wineserver" -w 2>/dev/null || true
+    if [[ -n "$(prefix_pids)" ]]; then
+        info "結束 LINE 留下的背景程式…"
+        timeout 10 "$INSTALL_DIR/wine/bin/wineserver" -k 2>/dev/null || true
+        timeout 10 "$INSTALL_DIR/wine/bin/wineserver" -w 2>/dev/null || true
+    fi
+    unset WINEPREFIX
+    [[ -z "$(prefix_pids)" ]] || die "無法結束這個 prefix 的 Wine 程式。請登出再登入後重試。"
+fi
 
 # --- 憑證（只產生一次）---------------------------------------------------------
 # 憑證主旨做成 Microsoft，LINE 的簽署者身分檢查才會通過（見檔頭說明）。

@@ -60,6 +60,7 @@ On GNOME, enable the AppIndicator extension to see the tray icon (Ubuntu already
 | `line-for-linux install --lang ja_JP.UTF-8` | Choose another language for a new installation (default: your system language). Later, change it in LINE's settings |
 | `line-for-linux backup [DIR]` | Back up LINE's data (quit LINE first) |
 | `line-for-linux doctor` | Check the installation and suggest fixes; changes nothing. `--issue` prints a summary for a GitHub issue |
+| `line-for-linux quit` | Quit LINE completely; closing the window only hides it in the tray |
 | `line-for-linux uninstall` | Remove LINE for the current user; asks before deleting chats |
 | `line-for-linux help` | Show all commands |
 
@@ -90,7 +91,8 @@ This is the only command that deletes chat data, only for the current user, and 
 - "Send files" uses Wine's own file dialog. Downloads, Documents, Pictures and Desktop are linked to your real folders.
 - "Use Windows notifications" in LINE has no effect on the desktop's notification center; keep LINE's own pop-ups.
 - Voice and video calls are not tested.
-- With fractional scaling (125 %, 150 %) LINE may look blurry. Enabling `xwayland-native-scaling` in GNOME 47+ and raising the DPI in `winecfg` helps.
+- With fractional scaling (125 %, 150 %) LINE may look blurry. Enabling `xwayland-native-scaling` in GNOME 47+ helps; LINE then follows your scaling.
+- Emoji typed as text are shown in black and white, because colour emoji fonts crash LINE.
 
 ## Troubleshooting
 
@@ -99,7 +101,7 @@ This is the only command that deletes chat data, only for the current user, and 
 | **Anything** | Run `line-for-linux doctor` first |
 | Installation failed | See `~/.local/share/line-wine/install.log` (details are in Chinese), then run `line-for-linux install` again; finished steps are skipped |
 | Chinese or Japanese shows as boxes | Install Noto Sans CJK, then `line-for-linux install` |
-| `NO_SIGNATURE` or `UNTRUSTED_SIGNER` | Quit LINE and run `line-for-linux sign --force` |
+| `NO_SIGNATURE` or `UNTRUSTED_SIGNER` | Run `line-for-linux quit`, then `line-for-linux sign --force` |
 | Clicking the icon does nothing | Run `line-for-linux` in a terminal and read the message |
 | Window cannot be resized | Click the LINE window first, then drag just outside its edge |
 
@@ -116,6 +118,7 @@ Everything is in `~/.local/share/line-wine/`: a [Kron4ek Wine build](https://git
 
 - **Signature check**: LINE refuses to start when Windows system DLLs are unsigned, and Wine's are. `sign-dlls.sh` creates a self-signed certificate on your computer and signs the DLLs *inside this prefix only*. LINE looks at the signer's name, so the certificate says "Microsoft Windows"; it is **not** a Microsoft certificate, is never added to any trust store, and its key never leaves your computer. The method comes from [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine).
 - **Window shadows**: LINE draws its shadow with eight thin windows that stay above other apps under XWayland. They are also the resize handles, so `hide-shadow.py` hides them only while LINE is not focused. How it recognises these windows is also based on [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine).
+- **Tray icon**: after the desktop's tray disappears and returns (screen lock, sleep), Wine drops every click on the icon. The same `psapi.dll` notices this and registers the icon again.
 - **Chat photos**: LINE 26.7 checks that its photo viewer is really its own program, with a query Wine does not support yet ([Wine bug 61040](https://bugs.winehq.org/show_bug.cgi?id=61040)). A small `psapi.dll` in this prefix answers it; its source is in [`psapi/`](psapi/psapi.c).
 - **Open folder**: LINE runs `explorer /select,…`; a small script takes its place and opens your file manager.
 - **GNOME file dialogs** (experimental): `line-for-linux build-portal` compiles Wine with an unmerged patch. It is not tested with LINE.

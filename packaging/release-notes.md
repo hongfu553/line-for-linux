@@ -1,5 +1,29 @@
 Run the Windows version of LINE on Linux like a native app. / 在 Linux 上像原生程式一樣使用 Windows 版 LINE。/ Windows 版 LINE を Linux でネイティブアプリのように。
 
+## 1.2.2
+
+- Fixed: after locking the screen or sleeping, the tray icon ignored clicks and LINE's window could not be opened again.
+- Fixed: files received in LINE did not open, except PDF. They now open with your default programs.
+- Fixed: garbled Chinese and Japanese file names on systems without that locale.
+- Fixed: many emoji showed as boxes; LINE was too small on high-resolution screens; LINE's "start automatically" setting had no effect.
+- New: `line-for-linux quit` (also in the icon's right-click menu), an offer to restart LINE when it hangs, and `line://` links.
+
+**繁體中文**
+
+- 修正：鎖定螢幕或睡眠後，系統匣圖示點了沒反應，再也叫不出 LINE 的視窗。
+- 修正：在 LINE 裡點開檔案沒有反應（PDF 除外）。現在會用桌面預設的程式開啟。
+- 修正：系統沒有中文或日文語言環境時，檔名變成亂碼。
+- 修正：很多 emoji 顯示成方塊；高解析度螢幕上 LINE 太小；LINE 的「開機時自動啟動」沒有作用。
+- 新增：`line-for-linux quit`（圖示的右鍵選單也有）、LINE 卡住時可選擇重新啟動，以及支援 `line://` 連結。
+
+**日本語**
+
+- 修正：画面ロックやスリープの後、トレイアイコンが反応せず、LINE のウィンドウを開けなくなる問題。
+- 修正：LINE で受け取ったファイルが PDF 以外開かない問題。既定のアプリで開くようになりました。
+- 修正：日本語や中国語のロケールがない環境でファイル名が文字化けする問題。
+- 修正：多くの絵文字が四角になる、高解像度の画面で LINE が小さすぎる、「自動起動」の設定が効かない問題。
+- 新機能：`line-for-linux quit`（アイコンの右クリックメニューからも可）、応答しない LINE の再起動の確認、`line://` リンクへの対応。
+
 ## 1.2.1
 
 - Fixed: chat photos did not open with LINE 26.7.

@@ -60,6 +60,7 @@ GNOME 需要啟用 AppIndicator 擴充才看得到系統匣圖示（Ubuntu 已�
 | `line-for-linux install --lang zh_TW.UTF-8` | 全新安裝時指定語言（預設跟隨系統語言）；之後請在 LINE 的設定裡更改 |
 | `line-for-linux backup [資料夾]` | 備份 LINE 的資料（請先完全結束 LINE） |
 | `line-for-linux doctor` | 檢查安裝狀態並建議修正方式，不修改任何東西；加上 `--issue` 只輸出可貼到 GitHub issue 的摘要 |
+| `line-for-linux quit` | 完全結束 LINE；關掉視窗只會縮到系統匣 |
 | `line-for-linux uninstall` | 移除目前使用者的 LINE，刪除聊天資料前會再確認 |
 | `line-for-linux help` | 顯示所有指令 |
 
@@ -90,7 +91,8 @@ line-for-linux uninstall
 - 「傳送檔案」用的是 Wine 的檔案對話框。下載、文件、圖片、桌面都已連到你真正的資料夾。
 - LINE 的「使用 Windows 通知」不會接到桌面的通知中心，請維持使用 LINE 自己的彈出通知。
 - 語音和視訊通話沒有測試過。
-- 使用分數縮放（125%、150%）時 LINE 可能會模糊。GNOME 47 以上可以啟用 `xwayland-native-scaling`，並在 `winecfg` 調高 DPI。
+- 使用分數縮放（125%、150%）時 LINE 可能會模糊。GNOME 47 以上可以啟用 `xwayland-native-scaling`，LINE 會自動跟隨桌面的縮放。
+- 以文字輸入的 emoji 是黑白的，因為彩色 emoji 字型會讓 LINE 閃退。
 
 ## 疑難排解
 
@@ -116,6 +118,7 @@ tar -I zstd -xf line-prefix-*.tar.zst -C ~/.local/share/line-wine
 
 - **簽章檢查**：Windows 系統 DLL 沒有簽章時 LINE 會拒絕啟動，而 Wine 的 DLL 就沒有。`sign-dlls.sh` 會在你的電腦上產生一張自簽憑證，**只簽署這個 prefix 裡**的 DLL。LINE 會看簽署者的名稱，所以憑證上寫的是「Microsoft Windows」；它**不是** Microsoft 的憑證，不會加入任何信任清單，私鑰也不會離開你的電腦。做法來自 [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine)。
 - **視窗陰影**：LINE 用八個細視窗畫陰影，在 XWayland 下會蓋在其他程式上面。它們同時也是縮放視窗的把手，所以 `hide-shadow.py` 只在 LINE 不是使用中視窗時隱藏它們。辨識這些視窗的條件同樣參考自 [maker181/LineMessenger_Wine](https://github.com/maker181/LineMessenger_Wine)。
+- **系統匣圖示**：桌面的系統匣消失再出現後（鎖定螢幕、睡眠），Wine 會丟掉圖示上的所有點擊。同一個 `psapi.dll` 會發現並重新註冊圖示。
 - **聊天圖片**：LINE 26.7 會確認圖片檢視器真的是自己的程式，但 Wine 還不支援這項查詢（[Wine bug 61040](https://bugs.winehq.org/show_bug.cgi?id=61040)）。這個 prefix 裡有一個小型的 `psapi.dll` 負責回答，原始碼在 [`psapi/`](psapi/psapi.c)。
 - **Open folder**：LINE 會執行 `explorer /select,…`，由一個小腳本接手，改用你的檔案管理員開啟。
 - **GNOME 原生檔案對話框**（實驗性）：`line-for-linux build-portal` 會編譯一份加上未合併補丁的 Wine，還沒有搭配 LINE 測試過。
